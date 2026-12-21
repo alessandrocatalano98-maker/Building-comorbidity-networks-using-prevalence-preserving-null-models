@@ -1,0 +1,1042 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Comorbidity Network (ICD-9)</title>
+<style>
+    html, body {
+        margin: 0;
+        padding: 0;
+        width: 100vw;
+        height: 100vh;
+        overflow: hidden;
+        background-color: #111111;
+        font-family: sans-serif;
+        user-select: none;
+    }
+    #netCanvas {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100vw;
+        height: 100vh;
+        cursor: grab;
+    }
+    #netCanvas.dragging {
+        cursor: grabbing;
+    }
+
+    /* Legenda a scomparsa verso l'alto */
+    #legend-wrapper {
+        position: absolute;
+        top: 20px;
+        left: 20px;
+        z-index: 1000;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+    }
+    #custom_legend {
+        background-color: rgba(20, 20, 20, 0.92);
+        color: #ffffff;
+        padding: 15px;
+        border-radius: 8px;
+        border: 1px solid #444;
+        max-height: calc(100vh - 115px);
+        width: 330px;
+        overflow-y: auto;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        transform-origin: top center;
+        transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+    #custom_legend.collapsed {
+        transform: translateY(-28px) scaleY(0.08);
+        opacity: 0;
+        pointer-events: none;
+        max-height: 0;
+        padding-top: 0;
+        padding-bottom: 0;
+        border-width: 0;
+        overflow: hidden;
+    }
+
+    /* Bottone export edgelist in alto a destra */
+    #export-wrapper {
+        position: absolute;
+        top: 20px;
+        right: 20px;
+        z-index: 1000;
+    }
+    .export-csv-btn {
+        background-color: rgba(25, 25, 25, 0.95);
+        color: #ffffff;
+        border: 1px solid #555;
+        padding: 7px 13px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 11px;
+        font-weight: bold;
+        letter-spacing: 0.4px;
+        box-shadow: 0 3px 8px rgba(0,0,0,0.5);
+        transition: background 0.2s, border-color 0.2s;
+    }
+    .export-csv-btn:hover {
+        background-color: #007b8a;
+        border-color: #00e5ff;
+    }
+
+    /* Pannello malattie prime vicine compatto e scrollabile */
+    #neighbors-panel {
+        position: absolute;
+        top: 60px;
+        right: 20px;
+        width: 330px;
+        max-height: 260px;
+        background-color: rgba(20, 20, 20, 0.95);
+        color: #ffffff;
+        border: 1px solid #555;
+        border-radius: 8px;
+        padding: 10px 12px;
+        box-shadow: 0 4px 14px rgba(0,0,0,0.65);
+        z-index: 1000;
+        display: none;
+        flex-direction: column;
+        gap: 7px;
+    }
+    .neighbors-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 8px;
+        border-bottom: 1px solid #3c3c3c;
+        padding-bottom: 6px;
+    }
+    .neighbors-title {
+        font-size: 12px;
+        font-weight: bold;
+        line-height: 1.25;
+    }
+    .neighbors-sub {
+        font-size: 11px;
+        color: #bbbbbb;
+        margin-top: 2px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        max-width: 265px;
+    }
+    .neighbors-actions {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+    }
+    .neighbors-list {
+        overflow-y: auto;
+        flex: 1 1 auto;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 5px;
+        padding-right: 2px;
+        user-select: text;
+    }
+    .neighbor-item {
+        background: rgba(255, 255, 255, 0.04);
+        border: 1px solid #333;
+        border-radius: 6px;
+        padding: 5px 7px;
+        cursor: pointer;
+        transition: border-color 0.15s, background 0.15s;
+    }
+    .neighbor-item:hover {
+        background: rgba(255, 255, 255, 0.09);
+        border-color: #777;
+    }
+    .neighbor-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        font-size: 12px;
+        font-weight: bold;
+    }
+    .neighbor-code-wrap {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+    }
+    .neighbor-icon {
+        width: 16px;
+        height: 16px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+    }
+    .neighbor-desc {
+        font-size: 11px;
+        color: #cccccc;
+        margin-top: 2px;
+        line-height: 1.25;
+    }
+
+    /* Box di ricerca a scomparsa verso il basso */
+    #search-wrapper {
+        position: absolute;
+        bottom: 20px;
+        right: 20px;
+        z-index: 1000;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        gap: 6px;
+    }
+    #network-controls {
+        background-color: rgba(20, 20, 20, 0.92);
+        color: #ffffff;
+        padding: 12px 15px;
+        border-radius: 8px;
+        border: 1px solid #444;
+        box-shadow: 0 4px 10px rgba(0,0,0,0.5);
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        width: 315px;
+        transform-origin: bottom center;
+        transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+    #network-controls.collapsed {
+        transform: translateY(28px) scaleY(0.08);
+        opacity: 0;
+        pointer-events: none;
+        max-height: 0;
+        padding-top: 0;
+        padding-bottom: 0;
+        border-width: 0;
+        overflow: hidden;
+    }
+
+    .toggle-drawer-btn {
+        background-color: rgba(25, 25, 25, 0.95);
+        color: #ffffff;
+        border: 1px solid #555;
+        padding: 6px 11px;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 11px;
+        font-weight: bold;
+        letter-spacing: 0.4px;
+        box-shadow: 0 3px 8px rgba(0,0,0,0.5);
+        transition: background 0.2s, border-color 0.2s;
+    }
+    .toggle-drawer-btn:hover {
+        background-color: #3a3a3a;
+        border-color: #888;
+    }
+
+    .search-group {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+    }
+    .net-input {
+        background-color: #222;
+        color: #fff;
+        border: 1px solid #555;
+        padding: 6px 8px;
+        border-radius: 4px;
+        font-size: 12px;
+        flex-grow: 1;
+    }
+    .net-btn {
+        background-color: #333;
+        color: #fff;
+        border: 1px solid #555;
+        padding: 5px 9px;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 11px;
+        transition: background 0.2s;
+        white-space: nowrap;
+    }
+    .net-btn:hover {
+        background-color: #555;
+    }
+    .bottom-controls {
+        display: flex;
+        justify-content: space-between;
+        gap: 6px;
+        border-top: 1px solid #444;
+        padding-top: 8px;
+    }
+    #hoverTooltip {
+        position: fixed;
+        pointer-events: none;
+        background: rgba(15, 15, 15, 0.96);
+        color: #ffffff;
+        border: 1px solid #666;
+        border-radius: 6px;
+        padding: 8px 10px;
+        font-size: 12px;
+        line-height: 1.35;
+        max-width: 340px;
+        white-space: pre-line;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.65);
+        z-index: 2000;
+        display: none;
+    }
+</style>
+</head>
+<body>
+<canvas id="netCanvas"></canvas>
+<div id="hoverTooltip"></div>
+
+<div id="legend-wrapper">
+    <button type="button" class="toggle-drawer-btn" id="legendToggleBtn" onclick="toggleLegend()">HIDE LEGEND</button>
+    <div id="custom_legend">
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><circle cx="50" cy="50" r="34" fill="#1f77b4" stroke="#111111" stroke-width="4.5"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>I</b> Infectious And Parasitic Diseases</span></div><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><rect x="18" y="18" width="64" height="64" rx="4" fill="#ff7f0e" stroke="#111111" stroke-width="4.5"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>II</b> Neoplasms</span></div><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><polygon points="50,14 88,82 12,82" fill="#2ca02c" stroke="#111111" stroke-width="4.5" stroke-linejoin="round"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>III</b> Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders</span></div><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><polygon points="50,12 86,50 50,88 14,50" fill="#d62728" stroke="#111111" stroke-width="4.5" stroke-linejoin="round"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>IV</b> Diseases Of The Blood And Blood-Forming Organs</span></div><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><polygon points="50,86 88,18 12,18" fill="#9467bd" stroke="#111111" stroke-width="4.5" stroke-linejoin="round"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>V</b> Mental Disorders</span></div><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><polygon points="37,14 63,14 63,37 86,37 86,63 63,63 63,86 37,86 37,63 14,63 14,37 37,37" fill="#8c564b" stroke="#111111" stroke-width="4.5" stroke-linejoin="round"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>VI</b> Diseases Of The Nervous System And Sense Organs</span></div><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><polygon points="24,12 50,38 76,12 88,24 62,50 88,76 76,88 50,62 24,88 12,76 38,50 12,24" fill="#e377c2" stroke="#111111" stroke-width="4.5" stroke-linejoin="round"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>VII</b> Diseases Of The Circulatory System</span></div><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><polygon points="50,10 61,36 90,38 68,57 75,86 50,71 25,86 32,57 10,38 39,36" fill="#17becf" stroke="#111111" stroke-width="4.5" stroke-linejoin="round"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>VIII</b> Diseases Of The Respiratory System</span></div><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><polygon points="14,50 82,12 82,88" fill="#bcbd22" stroke="#111111" stroke-width="4.5" stroke-linejoin="round"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>IX</b> Diseases Of The Digestive System</span></div><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><polygon points="86,50 18,12 18,88" fill="#393b79" stroke="#111111" stroke-width="4.5" stroke-linejoin="round"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>X</b> Diseases Of The Genitourinary System</span></div><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><polygon points="50,12 84,31 84,69 50,88 16,69 16,31" fill="#637939" stroke="#111111" stroke-width="4.5" stroke-linejoin="round"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>XII</b> Diseases Of The Skin And Subcutaneous Tissue</span></div><div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;"><div style="width:20px;display:flex;justify-content:center;align-items:center;flex-shrink:0;"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="18" height="18"><polygon points="32,14 68,14 86,32 86,68 68,86 32,86 14,68 14,32" fill="#8c6d31" stroke="#111111" stroke-width="4.5" stroke-linejoin="round"/></svg></div><span style="font-size:12px;line-height:1.25;"><b>XIII</b> Diseases Of The Musculoskeletal System And Connective Tissue</span></div>
+        <div style="margin-top: 10px; font-size: 11px; color: #aaa; border-top: 1px solid #444; padding-top: 6px;">
+            Compact irregular clusters scaled by degree. Click a node to inspect and export its 1st neighbors.
+        </div>
+    </div>
+</div>
+
+<div id="export-wrapper">
+    <button type="button" class="export-csv-btn" id="exportCsvBtn" onclick="exportEdgelistCsv()">EXPORT EDGELIST.CSV</button>
+</div>
+
+<div id="neighbors-panel">
+    <div class="neighbors-header">
+        <div>
+            <div class="neighbors-title" id="neighborsTitle">1st Neighbors</div>
+            <div class="neighbors-sub" id="neighborsSubtitle"></div>
+        </div>
+        <button type="button" class="net-btn" onclick="clearSelection()">X</button>
+    </div>
+    <div class="neighbors-actions">
+        <button type="button" class="net-btn" id="exportNeighborsBtn" onclick="exportNeighborsCsv()">EXPORT NEIGHBORS .CSV</button>
+    </div>
+    <div class="neighbors-list" id="neighborsList"></div>
+</div>
+
+<div id="search-wrapper">
+    <div id="network-controls">
+        <div class="search-group">
+            <input type="text" id="icdSearchBox" class="net-input" placeholder="Search ICD code...">
+            <button class="net-btn" onclick="searchIcd()">Search ICD</button>
+        </div>
+        <div class="bottom-controls">
+            <button class="net-btn" onclick="resetView()">Reset View</button>
+            <button class="net-btn" id="togglePhysicsBtn" onclick="togglePhysics()">Pause Physics</button>
+        </div>
+    </div>
+    <button type="button" class="toggle-drawer-btn" id="searchToggleBtn" onclick="toggleSearchBar()">HIDE SEARCH BAR</button>
+</div>
+
+<script>
+const rawNodes = [{"id": "008", "icd": "008", "chapter": "I - Infectious And Parasitic Diseases", "description": "Intestinal infections due to other organisms", "range": "I", "group": "I", "degree": 2, "x": 706.8145851369068, "y": -43.53950621948846, "r": 8.23, "baseR": 8.23, "color": "#1f77b4", "shape": "circle", "showLabel": false}, {"id": "437", "icd": "437", "chapter": "VII - Diseases Of The Circulatory System", "description": "Other and ill-defined cerebrovascular disease", "range": "VII", "group": "VII", "degree": 8, "x": -171.90597772160328, "y": -18.806572078931026, "r": 18.27, "baseR": 18.27, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "584", "icd": "584", "chapter": "X - Diseases Of The Genitourinary System", "description": "Acute kidney failure", "range": "X", "group": "X", "degree": 31, "x": -680.7530735686216, "y": -395.36986608753995, "r": 36.11, "baseR": 36.11, "color": "#393b79", "shape": "triangle_right", "showLabel": true}, {"id": "009", "icd": "009", "chapter": "I - Infectious And Parasitic Diseases", "description": "Ill-defined intestinal infections", "range": "I", "group": "I", "degree": 3, "x": 621.483560252147, "y": -112.79807470224918, "r": 10.72, "baseR": 10.72, "color": "#1f77b4", "shape": "circle", "showLabel": false}, {"id": "250", "icd": "250", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Diabetes mellitus", "range": "III", "group": "III", "degree": 40, "x": -526.7479068655701, "y": 359.7603458461876, "r": 41.02, "baseR": 41.02, "color": "#2ca02c", "shape": "triangle_up", "showLabel": true}, {"id": "276", "icd": "276", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Disorders of fluid electrolyte and acid-base balance", "range": "III", "group": "III", "degree": 28, "x": -459.81842630843687, "y": 289.70831474463, "r": 34.32, "baseR": 34.32, "color": "#2ca02c", "shape": "triangle_up", "showLabel": true}, {"id": "402", "icd": "402", "chapter": "VII - Diseases Of The Circulatory System", "description": "Hypertensive heart disease", "range": "VII", "group": "VII", "degree": 36, "x": 121.26835415209655, "y": -217.50970652900546, "r": 38.92, "baseR": 38.92, "color": "#e377c2", "shape": "cross", "showLabel": true}, {"id": "038", "icd": "038", "chapter": "I - Infectious And Parasitic Diseases", "description": "Septicemia", "range": "I", "group": "I", "degree": 3, "x": 691.7328024349213, "y": -118.68525024211938, "r": 10.72, "baseR": 10.72, "color": "#1f77b4", "shape": "circle", "showLabel": false}, {"id": "599", "icd": "599", "chapter": "X - Diseases Of The Genitourinary System", "description": "Other disorders of urethra and urinary tract", "range": "X", "group": "X", "degree": 21, "x": -805.1435835560676, "y": -379.49717818465643, "r": 29.72, "baseR": 29.72, "color": "#393b79", "shape": "triangle_right", "showLabel": true}, {"id": "041", "icd": "041", "chapter": "I - Infectious And Parasitic Diseases", "description": "Bacterial infection in conditions classified elsewhere and of unspecified site", "range": "I", "group": "I", "degree": 8, "x": 676.7501333428983, "y": 6.160745097177212, "r": 18.27, "baseR": 18.27, "color": "#1f77b4", "shape": "circle", "showLabel": false}, {"id": "285", "icd": "285", "chapter": "IV - Diseases Of The Blood And Blood-Forming Organs", "description": "Other and unspecified anemias", "range": "IV", "group": "IV", "degree": 29, "x": 58.029055766613766, "y": 357.423383477317, "r": 34.93, "baseR": 34.93, "color": "#d62728", "shape": "diamond", "showLabel": true}, {"id": "482", "icd": "482", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Other bacterial pneumonia", "range": "VIII", "group": "VIII", "degree": 25, "x": 402.7572195460635, "y": 340.56655902460994, "r": 32.43, "baseR": 32.43, "color": "#17becf", "shape": "star", "showLabel": true}, {"id": "585", "icd": "585", "chapter": "X - Diseases Of The Genitourinary System", "description": "Chronic kidney disease (ckd)", "range": "X", "group": "X", "degree": 37, "x": -751.5888623792413, "y": -480.67375097556913, "r": 39.45, "baseR": 39.45, "color": "#393b79", "shape": "triangle_right", "showLabel": true}, {"id": "590", "icd": "590", "chapter": "X - Diseases Of The Genitourinary System", "description": "Infections of kidney", "range": "X", "group": "X", "degree": 11, "x": -758.5589337351755, "y": -569.5048304667872, "r": 21.48, "baseR": 21.48, "color": "#393b79", "shape": "triangle_right", "showLabel": false}, {"id": "595", "icd": "595", "chapter": "X - Diseases Of The Genitourinary System", "description": "Cystitis", "range": "X", "group": "X", "degree": 11, "x": -657.5992710139603, "y": -524.1630271308404, "r": 21.48, "baseR": 21.48, "color": "#393b79", "shape": "triangle_right", "showLabel": false}, {"id": "070", "icd": "070", "chapter": "I - Infectious And Parasitic Diseases", "description": "Viral hepatitis", "range": "I", "group": "I", "degree": 1, "x": 726.1607997391195, "y": -186.851927914778, "r": 2.5, "baseR": 2.5, "color": "#1f77b4", "shape": "circle", "showLabel": false}, {"id": "571", "icd": "571", "chapter": "IX - Diseases Of The Digestive System", "description": "Chronic liver disease and cirrhosis", "range": "IX", "group": "IX", "degree": 19, "x": 616.8060266775061, "y": -656.3998493110744, "r": 28.27, "baseR": 28.27, "color": "#bcbd22", "shape": "triangle_left", "showLabel": true}, {"id": "078", "icd": "078", "chapter": "I - Infectious And Parasitic Diseases", "description": "Other diseases due to viruses and chlamydiae", "range": "I", "group": "I", "degree": 5, "x": 602.5379652772764, "y": -32.84216499024546, "r": 14.29, "baseR": 14.29, "color": "#1f77b4", "shape": "circle", "showLabel": false}, {"id": "401", "icd": "401", "chapter": "VII - Diseases Of The Circulatory System", "description": "Essential hypertension", "range": "VII", "group": "VII", "degree": 46, "x": 51.523984474401026, "y": -178.36208004284003, "r": 44.0, "baseR": 44.0, "color": "#e377c2", "shape": "cross", "showLabel": true}, {"id": "484", "icd": "484", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Pneumonia in infectious diseases classified elsewhere", "range": "VIII", "group": "VIII", "degree": 2, "x": 565.2646325425627, "y": 413.177829254208, "r": 8.23, "baseR": 8.23, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "518", "icd": "518", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Other diseases of lung", "range": "VIII", "group": "VIII", "degree": 31, "x": 484.04846344089304, "y": 315.2532134813355, "r": 36.11, "baseR": 36.11, "color": "#17becf", "shape": "star", "showLabel": true}, {"id": "079", "icd": "079", "chapter": "I - Infectious And Parasitic Diseases", "description": "Viral and chlamydial infection in conditions classified elsewhere and of unspecified site", "range": "I", "group": "I", "degree": 1, "x": 768.4773629478783, "y": -15.880170002842355, "r": 2.5, "baseR": 2.5, "color": "#1f77b4", "shape": "circle", "showLabel": false}, {"id": "102", "icd": "102", "chapter": "I - Infectious And Parasitic Diseases", "description": "Yaws", "range": "I", "group": "I", "degree": 2, "x": 603.5217048817938, "y": 40.482886764402636, "r": 8.23, "baseR": 8.23, "color": "#1f77b4", "shape": "circle", "showLabel": false}, {"id": "707", "icd": "707", "chapter": "XII - Diseases Of The Skin And Subcutaneous Tissue", "description": "Chronic ulcer of skin", "range": "XII", "group": "XII", "degree": 18, "x": -647.7610677225716, "y": -102.2959969168454, "r": 27.52, "baseR": 27.52, "color": "#637939", "shape": "hexagon", "showLabel": false}, {"id": "710", "icd": "710", "chapter": "XIII - Diseases Of The Musculoskeletal System And Connective Tissue", "description": "Diffuse diseases of connective tissue", "range": "XIII", "group": "XIII", "degree": 5, "x": 594.217625882196, "y": 652.4058442010443, "r": 14.29, "baseR": 14.29, "color": "#8c6d31", "shape": "octagon", "showLabel": false}, {"id": "103", "icd": "103", "chapter": "I - Infectious And Parasitic Diseases", "description": "Pinta", "range": "I", "group": "I", "degree": 14, "x": 651.4286920125628, "y": -70.35470671557997, "r": 24.26, "baseR": 24.26, "color": "#1f77b4", "shape": "circle", "showLabel": false}, {"id": "153", "icd": "153", "chapter": "II - Neoplasms", "description": "Malignant neoplasm of colon", "range": "II", "group": "II", "degree": 4, "x": -28.9490433643997, "y": -722.6797439214439, "r": 12.65, "baseR": 12.65, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "154", "icd": "154", "chapter": "II - Neoplasms", "description": "Malignant neoplasm of rectum rectosigmoid junction and anus", "range": "II", "group": "II", "degree": 2, "x": -152.42227518377803, "y": -867.9004979976969, "r": 8.23, "baseR": 8.23, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "157", "icd": "157", "chapter": "II - Neoplasms", "description": "Malignant neoplasm of pancreas", "range": "II", "group": "II", "degree": 1, "x": 83.41275487702802, "y": -713.366976147333, "r": 2.5, "baseR": 2.5, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "162", "icd": "162", "chapter": "II - Neoplasms", "description": "Malignant neoplasm of trachea bronchus and lung", "range": "II", "group": "II", "degree": 5, "x": -154.85921871559506, "y": -706.8431130560454, "r": 14.29, "baseR": 14.29, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "171", "icd": "171", "chapter": "II - Neoplasms", "description": "Malignant neoplasm of connective and other soft tissue", "range": "II", "group": "II", "degree": 2, "x": -9.894825365587494, "y": -850.9453288712945, "r": 8.23, "baseR": 8.23, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "172", "icd": "172", "chapter": "II - Neoplasms", "description": "Malignant melanoma of skin", "range": "II", "group": "II", "degree": 6, "x": -72.2368453251022, "y": -760.0354531442482, "r": 15.74, "baseR": 15.74, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "189", "icd": "189", "chapter": "II - Neoplasms", "description": "Malignant neoplasm of kidney and other and unspecified urinary organs", "range": "II", "group": "II", "degree": 2, "x": -67.48942342173201, "y": -549.1015242144097, "r": 8.23, "baseR": 8.23, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "196", "icd": "196", "chapter": "II - Neoplasms", "description": "Secondary and unspecified malignant neoplasm of lymph nodes", "range": "II", "group": "II", "degree": 5, "x": -177.760728851208, "y": -760.950380004393, "r": 14.29, "baseR": 14.29, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "197", "icd": "197", "chapter": "II - Neoplasms", "description": "Secondary malignant neoplasm of respiratory and digestive systems", "range": "II", "group": "II", "degree": 5, "x": -125.28133494596386, "y": -782.409831271319, "r": 14.29, "baseR": 14.29, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "198", "icd": "198", "chapter": "II - Neoplasms", "description": "Secondary malignant neoplasm of other specified sites", "range": "II", "group": "II", "degree": 6, "x": -96.62777784471933, "y": -719.0182355002456, "r": 15.74, "baseR": 15.74, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "338", "icd": "338", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Pain, not elsewhere classified", "range": "VI", "group": "VI", "degree": 1, "x": -78.87690739195537, "y": 832.4998772529092, "r": 2.5, "baseR": 2.5, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "560", "icd": "560", "chapter": "IX - Diseases Of The Digestive System", "description": "Intestinal obstruction without mention of hernia", "range": "IX", "group": "IX", "degree": 8, "x": 589.0413441905333, "y": -698.1354073819027, "r": 18.27, "baseR": 18.27, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "174", "icd": "174", "chapter": "II - Neoplasms", "description": "Malignant neoplasm of female breast", "range": "II", "group": "II", "degree": 7, "x": -116.02147691442997, "y": -753.3344156094525, "r": 17.06, "baseR": 17.06, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "183", "icd": "183", "chapter": "II - Neoplasms", "description": "Malignant neoplasm of ovary and other uterine adnexa", "range": "II", "group": "II", "degree": 1, "x": -177.5141872592413, "y": -562.1242580699492, "r": 2.5, "baseR": 2.5, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "136", "icd": "136", "chapter": "I - Infectious And Parasitic Diseases", "description": "Other and unspecified infectious and parasitic diseases", "range": "I", "group": "I", "degree": 2, "x": 571.1240430479974, "y": -136.8133127071937, "r": 8.23, "baseR": 8.23, "color": "#1f77b4", "shape": "circle", "showLabel": false}, {"id": "440", "icd": "440", "chapter": "VII - Diseases Of The Circulatory System", "description": "Atherosclerosis", "range": "VII", "group": "VII", "degree": 23, "x": 33.61957802485516, "y": -262.6673015478346, "r": 31.1, "baseR": 31.1, "color": "#e377c2", "shape": "cross", "showLabel": true}, {"id": "155", "icd": "155", "chapter": "II - Neoplasms", "description": "Malignant neoplasm of liver and intrahepatic bile ducts", "range": "II", "group": "II", "degree": 3, "x": -60.211089562224565, "y": -824.9949533468139, "r": 10.72, "baseR": 10.72, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "452", "icd": "452", "chapter": "VII - Diseases Of The Circulatory System", "description": "Portal vein thrombosis", "range": "VII", "group": "VII", "degree": 10, "x": 257.6379656088708, "y": -110.57039803312318, "r": 20.47, "baseR": 20.47, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "456", "icd": "456", "chapter": "VII - Diseases Of The Circulatory System", "description": "Varicose veins of other sites", "range": "VII", "group": "VII", "degree": 14, "x": 201.05422048342854, "y": -249.68878858161088, "r": 24.26, "baseR": 24.26, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "511", "icd": "511", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Pleurisy", "range": "VIII", "group": "VIII", "degree": 13, "x": 563.6085112223885, "y": 307.91164314049547, "r": 23.37, "baseR": 23.37, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "173", "icd": "173", "chapter": "II - Neoplasms", "description": "Oth and unspec malignant neoplasm of skin", "range": "II", "group": "II", "degree": 4, "x": -139.71119630560926, "y": -670.995331559571, "r": 12.65, "baseR": 12.65, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "216", "icd": "216", "chapter": "II - Neoplasms", "description": "Benign neoplasm of skin", "range": "II", "group": "II", "degree": 3, "x": -190.36964798378648, "y": -596.4266153853325, "r": 10.72, "baseR": 10.72, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "709", "icd": "709", "chapter": "XII - Diseases Of The Skin And Subcutaneous Tissue", "description": "Other disorders of skin and subcutaneous tissue", "range": "XII", "group": "XII", "degree": 1, "x": -628.7961739791167, "y": -40.75401509862263, "r": 2.5, "baseR": 2.5, "color": "#637939", "shape": "hexagon", "showLabel": false}, {"id": "550", "icd": "550", "chapter": "IX - Diseases Of The Digestive System", "description": "Inguinal hernia", "range": "IX", "group": "IX", "degree": 5, "x": 605.0584117046178, "y": -763.9363931082858, "r": 14.29, "baseR": 14.29, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "702", "icd": "702", "chapter": "XII - Diseases Of The Skin And Subcutaneous Tissue", "description": "Other dermatoses", "range": "XII", "group": "XII", "degree": 2, "x": -596.8085116514069, "y": -106.46960310231032, "r": 8.23, "baseR": 8.23, "color": "#637939", "shape": "hexagon", "showLabel": false}, {"id": "185", "icd": "185", "chapter": "II - Neoplasms", "description": "Malignant neoplasm of prostate", "range": "II", "group": "II", "degree": 3, "x": -39.10438274996618, "y": -657.4635373888416, "r": 10.72, "baseR": 10.72, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "188", "icd": "188", "chapter": "II - Neoplasms", "description": "Malignant neoplasm of bladder", "range": "II", "group": "II", "degree": 4, "x": -190.7144789075826, "y": -712.2401476822472, "r": 12.65, "baseR": 12.65, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "600", "icd": "600", "chapter": "X - Diseases Of The Genitourinary System", "description": "Hyperplasia of prostate", "range": "X", "group": "X", "degree": 7, "x": -669.2534152603729, "y": -267.2283433222153, "r": 17.06, "baseR": 17.06, "color": "#393b79", "shape": "triangle_right", "showLabel": false}, {"id": "236", "icd": "236", "chapter": "II - Neoplasms", "description": "Neoplasm of uncertain behavior of genitourinary organs", "range": "II", "group": "II", "degree": 2, "x": 1.0964460715643014, "y": -925.1866028890418, "r": 8.23, "baseR": 8.23, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "591", "icd": "591", "chapter": "X - Diseases Of The Genitourinary System", "description": "Hydronephrosis", "range": "X", "group": "X", "degree": 6, "x": -925.4438079124682, "y": -314.9091555218834, "r": 15.74, "baseR": 15.74, "color": "#393b79", "shape": "triangle_right", "showLabel": false}, {"id": "200", "icd": "200", "chapter": "II - Neoplasms", "description": "Lymphosarcoma and reticulosarcoma and other specified malignant tumors of lymphatic tissue", "range": "II", "group": "II", "degree": 1, "x": -295.13562127477644, "y": -957.6177601315298, "r": 2.5, "baseR": 2.5, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "202", "icd": "202", "chapter": "II - Neoplasms", "description": "Other malignant neoplasms of lymphoid and histiocytic tissue", "range": "II", "group": "II", "degree": 2, "x": -281.035400653417, "y": -665.4166452052043, "r": 8.23, "baseR": 8.23, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "279", "icd": "279", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Disorders involving the immune mechanism", "range": "III", "group": "III", "degree": 1, "x": -323.4881991146676, "y": 492.7350245737808, "r": 2.5, "baseR": 2.5, "color": "#2ca02c", "shape": "triangle_up", "showLabel": false}, {"id": "203", "icd": "203", "chapter": "II - Neoplasms", "description": "Multiple myeloma and immunoproliferative neoplasms", "range": "II", "group": "II", "degree": 4, "x": -169.30974149592578, "y": -815.5336048444519, "r": 12.65, "baseR": 12.65, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "238", "icd": "238", "chapter": "II - Neoplasms", "description": "Neoplasm of uncertain behavior of other and unspecified sites and tissues", "range": "II", "group": "II", "degree": 3, "x": -231.29638277164128, "y": -776.2466371033688, "r": 10.72, "baseR": 10.72, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "273", "icd": "273", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Disorders of plasma protein metabolism", "range": "III", "group": "III", "degree": 3, "x": -335.4086721319883, "y": 350.9737157250649, "r": 10.72, "baseR": 10.72, "color": "#2ca02c", "shape": "triangle_up", "showLabel": false}, {"id": "227", "icd": "227", "chapter": "II - Neoplasms", "description": "Benign neoplasm of other endocrine glands and related structures", "range": "II", "group": "II", "degree": 2, "x": -249.3343468375767, "y": -824.3918137867041, "r": 8.23, "baseR": 8.23, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "241", "icd": "241", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Nontoxic nodular goiter", "range": "III", "group": "III", "degree": 2, "x": -449.1690364341283, "y": 576.0691080406447, "r": 8.23, "baseR": 8.23, "color": "#2ca02c", "shape": "triangle_up", "showLabel": false}, {"id": "252", "icd": "252", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Disorders of parathyroid gland", "range": "III", "group": "III", "degree": 2, "x": -626.2295983936667, "y": 552.8696411090705, "r": 8.23, "baseR": 8.23, "color": "#2ca02c", "shape": "triangle_up", "showLabel": false}, {"id": "233", "icd": "233", "chapter": "II - Neoplasms", "description": "Carcinoma in situ of breast and genitourinary system", "range": "II", "group": "II", "degree": 1, "x": 140.8297672706272, "y": -733.3740562674114, "r": 2.5, "baseR": 2.5, "color": "#ff7f0e", "shape": "square", "showLabel": false}, {"id": "289", "icd": "289", "chapter": "IV - Diseases Of The Blood And Blood-Forming Organs", "description": "Other diseases of blood and blood-forming organs", "range": "IV", "group": "IV", "degree": 2, "x": 0.9217932675586908, "y": 412.8886508874565, "r": 8.23, "baseR": 8.23, "color": "#d62728", "shape": "diamond", "showLabel": false}, {"id": "244", "icd": "244", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Acquired hypothyroidism", "range": "III", "group": "III", "degree": 5, "x": -575.222513594754, "y": 272.96530828311563, "r": 14.29, "baseR": 14.29, "color": "#2ca02c", "shape": "triangle_up", "showLabel": false}, {"id": "327", "icd": "327", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Organic sleep disorders", "range": "VI", "group": "VI", "degree": 16, "x": 60.85725739964794, "y": 743.1583784577946, "r": 25.94, "baseR": 25.94, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "493", "icd": "493", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Asthma", "range": "VIII", "group": "VIII", "degree": 5, "x": 306.06017008321754, "y": 264.97325450146093, "r": 14.29, "baseR": 14.29, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "562", "icd": "562", "chapter": "IX - Diseases Of The Digestive System", "description": "Diverticula of intestine", "range": "IX", "group": "IX", "degree": 8, "x": 631.665843754485, "y": -704.4939604408445, "r": 18.27, "baseR": 18.27, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "272", "icd": "272", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Disorders of lipoid metabolism", "range": "III", "group": "III", "degree": 17, "x": -558.7298029224669, "y": 478.0557666795378, "r": 26.74, "baseR": 26.74, "color": "#2ca02c", "shape": "triangle_up", "showLabel": false}, {"id": "277", "icd": "277", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Other and unspecified disorders of metabolism", "range": "III", "group": "III", "degree": 22, "x": -430.7242235211813, "y": 408.1567404759298, "r": 30.42, "baseR": 30.42, "color": "#2ca02c", "shape": "triangle_up", "showLabel": true}, {"id": "278", "icd": "278", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Overweight, obesity and other hyperalimentation", "range": "III", "group": "III", "degree": 16, "x": -618.5020946644784, "y": 359.3793029390074, "r": 25.94, "baseR": 25.94, "color": "#2ca02c", "shape": "triangle_up", "showLabel": false}, {"id": "280", "icd": "280", "chapter": "IV - Diseases Of The Blood And Blood-Forming Organs", "description": "Iron deficiency anemias", "range": "IV", "group": "IV", "degree": 22, "x": 116.51751557351366, "y": 322.3565478204035, "r": 30.42, "baseR": 30.42, "color": "#d62728", "shape": "diamond", "showLabel": true}, {"id": "290", "icd": "290", "chapter": "V - Mental Disorders", "description": "Dementias", "range": "V", "group": "V", "degree": 2, "x": -549.0119342366052, "y": 738.9455350297077, "r": 8.23, "baseR": 8.23, "color": "#9467bd", "shape": "triangle_down", "showLabel": false}, {"id": "357", "icd": "357", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Inflammatory and toxic neuropathy", "range": "VI", "group": "VI", "degree": 8, "x": 51.14068070383392, "y": 684.427229629387, "r": 18.27, "baseR": 18.27, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "362", "icd": "362", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Other retinal disorders", "range": "VI", "group": "VI", "degree": 5, "x": 29.705060090854733, "y": 818.6278800975775, "r": 14.29, "baseR": 14.29, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "366", "icd": "366", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Cataract", "range": "VI", "group": "VI", "degree": 6, "x": 100.94099139070013, "y": 793.1428925879691, "r": 15.74, "baseR": 15.74, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "379", "icd": "379", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Other disorders of eye", "range": "VI", "group": "VI", "degree": 4, "x": -3.8766956138349116, "y": 738.8749710464778, "r": 12.65, "baseR": 12.65, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "404", "icd": "404", "chapter": "VII - Diseases Of The Circulatory System", "description": "Hypertensive heart and chronic kidney disease", "range": "VII", "group": "VII", "degree": 7, "x": -202.1024803488986, "y": -413.61459850592524, "r": 17.06, "baseR": 17.06, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "410", "icd": "410", "chapter": "VII - Diseases Of The Circulatory System", "description": "Acute myocardial infarction", "range": "VII", "group": "VII", "degree": 10, "x": -39.63192643708135, "y": -12.718873072938806, "r": 20.47, "baseR": 20.47, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "411", "icd": "411", "chapter": "VII - Diseases Of The Circulatory System", "description": "Other acute and subacute forms of ischemic heart disease", "range": "VII", "group": "VII", "degree": 11, "x": 161.4962905658301, "y": 22.056574731547073, "r": 21.48, "baseR": 21.48, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "414", "icd": "414", "chapter": "VII - Diseases Of The Circulatory System", "description": "Other forms of chronic ischemic heart disease", "range": "VII", "group": "VII", "degree": 27, "x": 20.40299491795655, "y": -91.4536272180168, "r": 33.7, "baseR": 33.7, "color": "#e377c2", "shape": "cross", "showLabel": true}, {"id": "427", "icd": "427", "chapter": "VII - Diseases Of The Circulatory System", "description": "Cardiac dysrhythmias", "range": "VII", "group": "VII", "degree": 24, "x": -49.68572989933541, "y": -193.83416622468522, "r": 31.77, "baseR": 31.77, "color": "#e377c2", "shape": "cross", "showLabel": true}, {"id": "428", "icd": "428", "chapter": "VII - Diseases Of The Circulatory System", "description": "Heart failure", "range": "VII", "group": "VII", "degree": 32, "x": 135.68129254390487, "y": -133.3116881810841, "r": 36.69, "baseR": 36.69, "color": "#e377c2", "shape": "cross", "showLabel": true}, {"id": "433", "icd": "433", "chapter": "VII - Diseases Of The Circulatory System", "description": "Occlusion and stenosis of precerebral arteries", "range": "VII", "group": "VII", "degree": 10, "x": -89.34438937624074, "y": -256.10976385697325, "r": 20.47, "baseR": 20.47, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "443", "icd": "443", "chapter": "VII - Diseases Of The Circulatory System", "description": "Other peripheral vascular disease", "range": "VII", "group": "VII", "degree": 10, "x": 86.71967632722796, "y": -373.5704040561152, "r": 20.47, "baseR": 20.47, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "480", "icd": "480", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Viral pneumonia", "range": "VIII", "group": "VIII", "degree": 3, "x": 490.5922044145669, "y": 149.77573355754294, "r": 10.72, "baseR": 10.72, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "485", "icd": "485", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Bronchopneumonia, organism unspecified", "range": "VIII", "group": "VIII", "degree": 10, "x": 492.9449232207809, "y": 405.71038015934164, "r": 20.47, "baseR": 20.47, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "491", "icd": "491", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Chronic bronchitis", "range": "VIII", "group": "VIII", "degree": 22, "x": 420.35381897850067, "y": 246.36514306399192, "r": 30.42, "baseR": 30.42, "color": "#17becf", "shape": "star", "showLabel": true}, {"id": "535", "icd": "535", "chapter": "IX - Diseases Of The Digestive System", "description": "Gastritis and duodenitis", "range": "IX", "group": "IX", "degree": 10, "x": 642.5983362135817, "y": -588.0937505385464, "r": 20.47, "baseR": 20.47, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "586", "icd": "586", "chapter": "X - Diseases Of The Genitourinary System", "description": "Renal failure, unspecified", "range": "X", "group": "X", "degree": 18, "x": -865.758444359921, "y": -478.8600048216501, "r": 27.52, "baseR": 27.52, "color": "#393b79", "shape": "triangle_right", "showLabel": false}, {"id": "681", "icd": "681", "chapter": "XII - Diseases Of The Skin And Subcutaneous Tissue", "description": "Cellulitis and abscess of finger and toe", "range": "XII", "group": "XII", "degree": 6, "x": -697.4855402850299, "y": -112.39162636963601, "r": 15.74, "baseR": 15.74, "color": "#637939", "shape": "hexagon", "showLabel": false}, {"id": "686", "icd": "686", "chapter": "XII - Diseases Of The Skin And Subcutaneous Tissue", "description": "Other local infections of skin and subcutaneous tissue", "range": "XII", "group": "XII", "degree": 3, "x": -640.3231056410432, "y": -173.59667067838762, "r": 10.72, "baseR": 10.72, "color": "#637939", "shape": "hexagon", "showLabel": false}, {"id": "730", "icd": "730", "chapter": "XIII - Diseases Of The Musculoskeletal System And Connective Tissue", "description": "Osteomyelitis periostitis and other infections involving bone", "range": "XIII", "group": "XIII", "degree": 12, "x": 601.4431009543599, "y": 709.161134176183, "r": 22.45, "baseR": 22.45, "color": "#8c6d31", "shape": "octagon", "showLabel": false}, {"id": "275", "icd": "275", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Disorders of mineral metabolism", "range": "III", "group": "III", "degree": 2, "x": -710.0887995436432, "y": 314.4225498826293, "r": 8.23, "baseR": 8.23, "color": "#2ca02c", "shape": "triangle_up", "showLabel": false}, {"id": "255", "icd": "255", "chapter": "III - Endocrine, Nutritional And Metabolic Diseases, And Immunity Disorders", "description": "Disorders of adrenal glands", "range": "III", "group": "III", "degree": 1, "x": -489.8445314561432, "y": 191.93849902918245, "r": 2.5, "baseR": 2.5, "color": "#2ca02c", "shape": "triangle_up", "showLabel": false}, {"id": "340", "icd": "340", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Multiple sclerosis", "range": "VI", "group": "VI", "degree": 1, "x": -43.179570415123194, "y": 683.3872404227709, "r": 2.5, "baseR": 2.5, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "412", "icd": "412", "chapter": "VII - Diseases Of The Circulatory System", "description": "Old myocardial infarction", "range": "VII", "group": "VII", "degree": 4, "x": 15.320069894622286, "y": -647.5520606082407, "r": 12.65, "baseR": 12.65, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "413", "icd": "413", "chapter": "VII - Diseases Of The Circulatory System", "description": "Angina pectoris", "range": "VII", "group": "VII", "degree": 6, "x": -130.88413000918402, "y": 205.17035916795908, "r": 15.74, "baseR": 15.74, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "425", "icd": "425", "chapter": "VII - Diseases Of The Circulatory System", "description": "Cardiomyopathy", "range": "VII", "group": "VII", "degree": 5, "x": -321.65647766066314, "y": -279.2802205420792, "r": 14.29, "baseR": 14.29, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "426", "icd": "426", "chapter": "VII - Diseases Of The Circulatory System", "description": "Conduction disorders", "range": "VII", "group": "VII", "degree": 2, "x": -404.5443975315373, "y": 75.72784655720193, "r": 8.23, "baseR": 8.23, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "348", "icd": "348", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Other conditions of brain", "range": "VI", "group": "VI", "degree": 7, "x": 104.47559074648512, "y": 724.3433545474746, "r": 17.06, "baseR": 17.06, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "486", "icd": "486", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Pneumonia, organism unspecified", "range": "VIII", "group": "VIII", "degree": 18, "x": 527.5940008234237, "y": 251.40612648218695, "r": 27.52, "baseR": 27.52, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "577", "icd": "577", "chapter": "IX - Diseases Of The Digestive System", "description": "Diseases of pancreas", "range": "IX", "group": "IX", "degree": 5, "x": 736.113857441862, "y": -602.2099336267497, "r": 14.29, "baseR": 14.29, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "281", "icd": "281", "chapter": "IV - Diseases Of The Blood And Blood-Forming Organs", "description": "Other deficiency anemias", "range": "IV", "group": "IV", "degree": 4, "x": 113.51742166212163, "y": 417.93900054042143, "r": 12.65, "baseR": 12.65, "color": "#d62728", "shape": "diamond", "showLabel": false}, {"id": "556", "icd": "556", "chapter": "IX - Diseases Of The Digestive System", "description": "Ulcerative enterocolitis", "range": "IX", "group": "IX", "degree": 2, "x": 516.6426083082874, "y": -867.8938776072314, "r": 8.23, "baseR": 8.23, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "569", "icd": "569", "chapter": "IX - Diseases Of The Digestive System", "description": "Other disorders of intestine", "range": "IX", "group": "IX", "degree": 7, "x": 582.3137449997703, "y": -519.3234151250883, "r": 17.06, "baseR": 17.06, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "578", "icd": "578", "chapter": "IX - Diseases Of The Digestive System", "description": "Gastrointestinal hemorrhage", "range": "IX", "group": "IX", "degree": 5, "x": 496.6948372939609, "y": -501.59166816418127, "r": 14.29, "baseR": 14.29, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "287", "icd": "287", "chapter": "IV - Diseases Of The Blood And Blood-Forming Organs", "description": "Purpura and other hemorrhagic conditions", "range": "IV", "group": "IV", "degree": 1, "x": 24.29438599055478, "y": 313.6919898476311, "r": 2.5, "baseR": 2.5, "color": "#d62728", "shape": "diamond", "showLabel": false}, {"id": "572", "icd": "572", "chapter": "IX - Diseases Of The Digestive System", "description": "Liver abscess and sequelae of chronic liver disease", "range": "IX", "group": "IX", "degree": 5, "x": 682.3633600549443, "y": -739.8715031269065, "r": 14.29, "baseR": 14.29, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "296", "icd": "296", "chapter": "V - Mental Disorders", "description": "Episodic mood disorders", "range": "V", "group": "V", "degree": 2, "x": -570.7117157842829, "y": 739.7288014583352, "r": 8.23, "baseR": 8.23, "color": "#9467bd", "shape": "triangle_down", "showLabel": false}, {"id": "301", "icd": "301", "chapter": "V - Mental Disorders", "description": "Personality disorders", "range": "V", "group": "V", "degree": 1, "x": -517.2994807625904, "y": 748.279987824045, "r": 2.5, "baseR": 2.5, "color": "#9467bd", "shape": "triangle_down", "showLabel": false}, {"id": "300", "icd": "300", "chapter": "V - Mental Disorders", "description": "Anxiety, dissociative and somatoform disorders", "range": "V", "group": "V", "degree": 2, "x": -538.9605623636144, "y": 702.5036829005128, "r": 8.23, "baseR": 8.23, "color": "#9467bd", "shape": "triangle_down", "showLabel": false}, {"id": "331", "icd": "331", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Other cerebral degenerations", "range": "VI", "group": "VI", "degree": 1, "x": 119.94959167997496, "y": 889.3579605796574, "r": 2.5, "baseR": 2.5, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "356", "icd": "356", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Hereditary and idiopathic peripheral neuropathy", "range": "VI", "group": "VI", "degree": 1, "x": 172.35775525625218, "y": 618.148568935881, "r": 2.5, "baseR": 2.5, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "722", "icd": "722", "chapter": "XIII - Diseases Of The Musculoskeletal System And Connective Tissue", "description": "Intervertebral disc disorders", "range": "XIII", "group": "XIII", "degree": 2, "x": 576.8651141068251, "y": 758.0696838636179, "r": 8.23, "baseR": 8.23, "color": "#8c6d31", "shape": "octagon", "showLabel": false}, {"id": "360", "icd": "360", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Disorders of the globe", "range": "VI", "group": "VI", "degree": 2, "x": 171.4858231775905, "y": 738.1641537435042, "r": 8.23, "baseR": 8.23, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "361", "icd": "361", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Retinal detachments and defects", "range": "VI", "group": "VI", "degree": 3, "x": 88.65264239795619, "y": 635.7494532604898, "r": 10.72, "baseR": 10.72, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "365", "icd": "365", "chapter": "VI - Diseases Of The Nervous System And Sense Organs", "description": "Glaucoma", "range": "VI", "group": "VI", "degree": 1, "x": -103.8873575069855, "y": 878.8207297127528, "r": 2.5, "baseR": 2.5, "color": "#8c564b", "shape": "plus", "showLabel": false}, {"id": "424", "icd": "424", "chapter": "VII - Diseases Of The Circulatory System", "description": "Other diseases of endocardium", "range": "VII", "group": "VII", "degree": 8, "x": 46.15010834372004, "y": 159.7518068997956, "r": 18.27, "baseR": 18.27, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "429", "icd": "429", "chapter": "VII - Diseases Of The Circulatory System", "description": "Ill-defined descriptions and complications of heart disease", "range": "VII", "group": "VII", "degree": 7, "x": 166.23768103278866, "y": -381.65164468773446, "r": 17.06, "baseR": 17.06, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "434", "icd": "434", "chapter": "VII - Diseases Of The Circulatory System", "description": "Occlusion of cerebral arteries", "range": "VII", "group": "VII", "degree": 2, "x": -287.5879188039309, "y": -428.3354640134397, "r": 8.23, "baseR": 8.23, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "435", "icd": "435", "chapter": "VII - Diseases Of The Circulatory System", "description": "Transient cerebral ischemia", "range": "VII", "group": "VII", "degree": 1, "x": -441.94794838535404, "y": -125.30282945419071, "r": 2.5, "baseR": 2.5, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "441", "icd": "441", "chapter": "VII - Diseases Of The Circulatory System", "description": "Aortic aneurysm and dissection", "range": "VII", "group": "VII", "degree": 7, "x": 300.84786815747833, "y": 107.67898462873046, "r": 17.06, "baseR": 17.06, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "492", "icd": "492", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Emphysema", "range": "VIII", "group": "VIII", "degree": 1, "x": 333.82783470408066, "y": 433.5960668442883, "r": 2.5, "baseR": 2.5, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "530", "icd": "530", "chapter": "IX - Diseases Of The Digestive System", "description": "Diseases of esophagus", "range": "IX", "group": "IX", "degree": 1, "x": 852.6909798183581, "y": -571.7263635946797, "r": 2.5, "baseR": 2.5, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "574", "icd": "574", "chapter": "IX - Diseases Of The Digestive System", "description": "Cholelithiasis", "range": "IX", "group": "IX", "degree": 10, "x": 570.2876606526947, "y": -615.2287886571054, "r": 20.47, "baseR": 20.47, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "733", "icd": "733", "chapter": "XIII - Diseases Of The Musculoskeletal System And Connective Tissue", "description": "Other disorders of bone and cartilage", "range": "XIII", "group": "XIII", "degree": 3, "x": 643.6890624731476, "y": 689.6967282934935, "r": 10.72, "baseR": 10.72, "color": "#8c6d31", "shape": "octagon", "showLabel": false}, {"id": "415", "icd": "415", "chapter": "VII - Diseases Of The Circulatory System", "description": "Acute pulmonary heart disease", "range": "VII", "group": "VII", "degree": 2, "x": 398.9651353394894, "y": -406.57862232057676, "r": 8.23, "baseR": 8.23, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "522", "icd": "522", "chapter": "IX - Diseases Of The Digestive System", "description": "Diseases of pulp and periapical tissues", "range": "IX", "group": "IX", "degree": 6, "x": 494.94600739404456, "y": -656.3831268274758, "r": 15.74, "baseR": 15.74, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "442", "icd": "442", "chapter": "VII - Diseases Of The Circulatory System", "description": "Other aneurysm", "range": "VII", "group": "VII", "degree": 2, "x": 141.74983750451122, "y": -700.3810412809464, "r": 8.23, "baseR": 8.23, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "453", "icd": "453", "chapter": "VII - Diseases Of The Circulatory System", "description": "Other venous embolism and thrombosis", "range": "VII", "group": "VII", "degree": 2, "x": 515.9697557433944, "y": -128.07844016824993, "r": 8.23, "baseR": 8.23, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "421", "icd": "421", "chapter": "VII - Diseases Of The Circulatory System", "description": "Acute and subacute endocarditis", "range": "VII", "group": "VII", "degree": 2, "x": 140.17068364132507, "y": 325.0026300851213, "r": 8.23, "baseR": 8.23, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "431", "icd": "431", "chapter": "VII - Diseases Of The Circulatory System", "description": "Intracerebral hemorrhage", "range": "VII", "group": "VII", "degree": 1, "x": -42.15222665217877, "y": 296.7266241648427, "r": 2.5, "baseR": 2.5, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "438", "icd": "438", "chapter": "VII - Diseases Of The Circulatory System", "description": "Late effects of cerebrovascular disease", "range": "VII", "group": "VII", "degree": 1, "x": -165.6238764955117, "y": -741.6619046705262, "r": 2.5, "baseR": 2.5, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "444", "icd": "444", "chapter": "VII - Diseases Of The Circulatory System", "description": "Arterial embolism and thrombosis", "range": "VII", "group": "VII", "degree": 1, "x": 394.2045050957258, "y": -551.9390540163304, "r": 2.5, "baseR": 2.5, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "455", "icd": "455", "chapter": "VII - Diseases Of The Circulatory System", "description": "Hemorrhoids", "range": "VII", "group": "VII", "degree": 1, "x": 511.32260077676943, "y": 251.33450761317937, "r": 2.5, "baseR": 2.5, "color": "#e377c2", "shape": "cross", "showLabel": false}, {"id": "576", "icd": "576", "chapter": "IX - Diseases Of The Digestive System", "description": "Other disorders of biliary tract", "range": "IX", "group": "IX", "degree": 3, "x": 649.3221577869149, "y": -501.706469802872, "r": 10.72, "baseR": 10.72, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "470", "icd": "470", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Deviated nasal septum", "range": "VIII", "group": "VIII", "degree": 1, "x": 388.19101610353135, "y": 458.43844409775465, "r": 2.5, "baseR": 2.5, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "478", "icd": "478", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Other diseases of upper respiratory tract", "range": "VIII", "group": "VIII", "degree": 1, "x": 295.08513243598304, "y": 165.0968521834655, "r": 2.5, "baseR": 2.5, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "481", "icd": "481", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Pneumococcal pneumonia [Streptococcus pneumoniae pneumonia]", "range": "VIII", "group": "VIII", "degree": 1, "x": 653.2094791707937, "y": 120.87390215491243, "r": 2.5, "baseR": 2.5, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "483", "icd": "483", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Pneumonia due to other specified organism", "range": "VIII", "group": "VIII", "degree": 1, "x": 678.533291734509, "y": 448.2496694398211, "r": 2.5, "baseR": 2.5, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "515", "icd": "515", "chapter": "VIII - Diseases Of The Respiratory System", "description": "Postinflammatory pulmonary fibrosis", "range": "VIII", "group": "VIII", "degree": 3, "x": 618.9312582687098, "y": 257.48814301679846, "r": 10.72, "baseR": 10.72, "color": "#17becf", "shape": "star", "showLabel": false}, {"id": "714", "icd": "714", "chapter": "XIII - Diseases Of The Musculoskeletal System And Connective Tissue", "description": "Rheumatoid arthritis and other inflammatory polyarthropathies", "range": "XIII", "group": "XIII", "degree": 2, "x": 634.301644977819, "y": 740.4297376479883, "r": 8.23, "baseR": 8.23, "color": "#8c6d31", "shape": "octagon", "showLabel": false}, {"id": "521", "icd": "521", "chapter": "IX - Diseases Of The Digestive System", "description": "Diseases of hard tissues of teeth", "range": "IX", "group": "IX", "degree": 3, "x": 813.1288998859375, "y": -709.9829873472463, "r": 10.72, "baseR": 10.72, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "523", "icd": "523", "chapter": "IX - Diseases Of The Digestive System", "description": "Gingival and periodontal diseases", "range": "IX", "group": "IX", "degree": 2, "x": 402.95488892416523, "y": -529.2573851978811, "r": 8.23, "baseR": 8.23, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "525", "icd": "525", "chapter": "IX - Diseases Of The Digestive System", "description": "Other diseases and conditions of the teeth and supporting structures", "range": "IX", "group": "IX", "degree": 1, "x": 733.2467724156461, "y": -820.3483845148946, "r": 2.5, "baseR": 2.5, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "553", "icd": "553", "chapter": "IX - Diseases Of The Digestive System", "description": "Other hernia of abdominal cavity without mention of obstruction or gangrene", "range": "IX", "group": "IX", "degree": 7, "x": 692.5940256096916, "y": -648.7142265328829, "r": 17.06, "baseR": 17.06, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "552", "icd": "552", "chapter": "IX - Diseases Of The Digestive System", "description": "Other hernia of abdominal cavity with obstruction but without mention of gangrene", "range": "IX", "group": "IX", "degree": 1, "x": 687.759941160395, "y": -378.8257509924008, "r": 2.5, "baseR": 2.5, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "568", "icd": "568", "chapter": "IX - Diseases Of The Digestive System", "description": "Other disorders of peritoneum", "range": "IX", "group": "IX", "degree": 4, "x": 675.5471267263763, "y": -860.0482382408936, "r": 12.65, "baseR": 12.65, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "728", "icd": "728", "chapter": "XIII - Diseases Of The Musculoskeletal System And Connective Tissue", "description": "Disorders of muscle ligament and fascia", "range": "XIII", "group": "XIII", "degree": 1, "x": 513.5573318462486, "y": 728.8438806683938, "r": 2.5, "baseR": 2.5, "color": "#8c6d31", "shape": "octagon", "showLabel": false}, {"id": "555", "icd": "555", "chapter": "IX - Diseases Of The Digestive System", "description": "Regional enteritis", "range": "IX", "group": "IX", "degree": 1, "x": 406.1931209720758, "y": -762.4556524829666, "r": 2.5, "baseR": 2.5, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "567", "icd": "567", "chapter": "IX - Diseases Of The Digestive System", "description": "Peritonitis and retroperitoneal infections", "range": "IX", "group": "IX", "degree": 4, "x": 507.995804929413, "y": -755.8230695499944, "r": 12.65, "baseR": 12.65, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "573", "icd": "573", "chapter": "IX - Diseases Of The Digestive System", "description": "Other disorders of liver", "range": "IX", "group": "IX", "degree": 1, "x": 911.7703939331905, "y": -815.8096184585842, "r": 2.5, "baseR": 2.5, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "575", "icd": "575", "chapter": "IX - Diseases Of The Digestive System", "description": "Other disorders of gallbladder", "range": "IX", "group": "IX", "degree": 1, "x": 682.5132095191481, "y": -355.1167038121418, "r": 2.5, "baseR": 2.5, "color": "#bcbd22", "shape": "triangle_left", "showLabel": false}, {"id": "581", "icd": "581", "chapter": "X - Diseases Of The Genitourinary System", "description": "Nephrotic syndrome", "range": "X", "group": "X", "degree": 1, "x": -671.7237709680232, "y": -640.5868009054205, "r": 2.5, "baseR": 2.5, "color": "#393b79", "shape": "triangle_right", "showLabel": false}, {"id": "592", "icd": "592", "chapter": "X - Diseases Of The Genitourinary System", "description": "Calculus of kidney and ureter", "range": "X", "group": "X", "degree": 3, "x": -874.5815857995084, "y": -590.9325982630426, "r": 10.72, "baseR": 10.72, "color": "#393b79", "shape": "triangle_right", "showLabel": false}, {"id": "594", "icd": "594", "chapter": "X - Diseases Of The Genitourinary System", "description": "Calculus of lower urinary tract", "range": "X", "group": "X", "degree": 1, "x": -535.3270844605715, "y": -487.40042568104917, "r": 2.5, "baseR": 2.5, "color": "#393b79", "shape": "triangle_right", "showLabel": false}, {"id": "601", "icd": "601", "chapter": "X - Diseases Of The Genitourinary System", "description": "Inflammatory diseases of prostate", "range": "X", "group": "X", "degree": 1, "x": -737.0948793097439, "y": -122.3246932992173, "r": 2.5, "baseR": 2.5, "color": "#393b79", "shape": "triangle_right", "showLabel": false}, {"id": "715", "icd": "715", "chapter": "XIII - Diseases Of The Musculoskeletal System And Connective Tissue", "description": "Osteoarthrosis and allied disorders", "range": "XIII", "group": "XIII", "degree": 1, "x": 557.373472700327, "y": 691.8743766424915, "r": 2.5, "baseR": 2.5, "color": "#8c6d31", "shape": "octagon", "showLabel": false}, {"id": "726", "icd": "726", "chapter": "XIII - Diseases Of The Musculoskeletal System And Connective Tissue", "description": "Peripheral enthesopathies and allied syndromes", "range": "XIII", "group": "XIII", "degree": 1, "x": 647.3080245788809, "y": 805.6715723460154, "r": 2.5, "baseR": 2.5, "color": "#8c6d31", "shape": "octagon", "showLabel": false}, {"id": "724", "icd": "724", "chapter": "XIII - Diseases Of The Musculoskeletal System And Connective Tissue", "description": "Other and unspecified disorders of back", "range": "XIII", "group": "XIII", "degree": 1, "x": 645.2595862576338, "y": 602.1636685236438, "r": 2.5, "baseR": 2.5, "color": "#8c6d31", "shape": "octagon", "showLabel": false}, {"id": "610", "icd": "610", "chapter": "X - Diseases Of The Genitourinary System", "description": "Benign mammary dysplasias", "range": "X", "group": "X", "degree": 1, "x": -1020.3311067862928, "y": -485.2557574793607, "r": 2.5, "baseR": 2.5, "color": "#393b79", "shape": "triangle_right", "showLabel": false}, {"id": "621", "icd": "621", "chapter": "X - Diseases Of The Genitourinary System", "description": "Disorders of uterus not elsewhere classified", "range": "X", "group": "X", "degree": 1, "x": -667.5477116596408, "y": -750.3091789823598, "r": 2.5, "baseR": 2.5, "color": "#393b79", "shape": "triangle_right", "showLabel": false}, {"id": "622", "icd": "622", "chapter": "X - Diseases Of The Genitourinary System", "description": "Noninflammatory disorders of cervix", "range": "X", "group": "X", "degree": 1, "x": -432.71028342898194, "y": -368.2493140726912, "r": 2.5, "baseR": 2.5, "color": "#393b79", "shape": "triangle_right", "showLabel": false}];
+const rawEdges = [{"id": "e_0", "source": "008", "target": "437", "color": "#777777", "width": 8.0}, {"id": "e_1", "source": "008", "target": "584", "color": "#777777", "width": 8.0}, {"id": "e_2", "source": "437", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_3", "source": "437", "target": "401", "color": "#777777", "width": 8.0}, {"id": "e_4", "source": "437", "target": "402", "color": "#777777", "width": 8.0}, {"id": "e_5", "source": "437", "target": "433", "color": "#777777", "width": 8.0}, {"id": "e_6", "source": "437", "target": "434", "color": "#777777", "width": 8.0}, {"id": "e_7", "source": "437", "target": "438", "color": "#777777", "width": 8.0}, {"id": "e_8", "source": "437", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_9", "source": "584", "target": "038", "color": "#777777", "width": 8.0}, {"id": "e_10", "source": "584", "target": "041", "color": "#777777", "width": 8.0}, {"id": "e_11", "source": "584", "target": "203", "color": "#777777", "width": 8.0}, {"id": "e_12", "source": "584", "target": "250", "color": "#777777", "width": 8.0}, {"id": "e_13", "source": "584", "target": "273", "color": "#777777", "width": 8.0}, {"id": "e_14", "source": "584", "target": "276", "color": "#777777", "width": 8.0}, {"id": "e_15", "source": "584", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_16", "source": "584", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_17", "source": "584", "target": "281", "color": "#777777", "width": 8.0}, {"id": "e_18", "source": "584", "target": "285", "color": "#777777", "width": 8.0}, {"id": "e_19", "source": "584", "target": "327", "color": "#777777", "width": 8.0}, {"id": "e_20", "source": "584", "target": "401", "color": "#777777", "width": 8.0}, {"id": "e_21", "source": "584", "target": "402", "color": "#777777", "width": 8.0}, {"id": "e_22", "source": "584", "target": "404", "color": "#777777", "width": 8.0}, {"id": "e_23", "source": "584", "target": "411", "color": "#777777", "width": 8.0}, {"id": "e_24", "source": "584", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_25", "source": "584", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_26", "source": "584", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_27", "source": "584", "target": "482", "color": "#777777", "width": 8.0}, {"id": "e_28", "source": "584", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_29", "source": "584", "target": "511", "color": "#777777", "width": 8.0}, {"id": "e_30", "source": "584", "target": "518", "color": "#777777", "width": 8.0}, {"id": "e_31", "source": "584", "target": "535", "color": "#777777", "width": 8.0}, {"id": "e_32", "source": "584", "target": "585", "color": "#777777", "width": 8.0}, {"id": "e_33", "source": "584", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_34", "source": "584", "target": "590", "color": "#777777", "width": 8.0}, {"id": "e_35", "source": "584", "target": "591", "color": "#777777", "width": 8.0}, {"id": "e_36", "source": "584", "target": "595", "color": "#777777", "width": 8.0}, {"id": "e_37", "source": "584", "target": "599", "color": "#777777", "width": 8.0}, {"id": "e_38", "source": "584", "target": "707", "color": "#777777", "width": 8.0}, {"id": "e_39", "source": "009", "target": "250", "color": "#777777", "width": 8.0}, {"id": "e_40", "source": "009", "target": "276", "color": "#777777", "width": 8.0}, {"id": "e_41", "source": "009", "target": "402", "color": "#777777", "width": 8.0}, {"id": "e_42", "source": "250", "target": "038", "color": "#777777", "width": 8.0}, {"id": "e_43", "source": "250", "target": "136", "color": "#777777", "width": 8.0}, {"id": "e_44", "source": "250", "target": "272", "color": "#777777", "width": 8.0}, {"id": "e_45", "source": "250", "target": "276", "color": "#777777", "width": 8.0}, {"id": "e_46", "source": "250", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_47", "source": "250", "target": "278", "color": "#777777", "width": 8.0}, {"id": "e_48", "source": "250", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_49", "source": "250", "target": "285", "color": "#777777", "width": 8.0}, {"id": "e_50", "source": "250", "target": "290", "color": "#777777", "width": 8.0}, {"id": "e_51", "source": "250", "target": "327", "color": "#777777", "width": 8.0}, {"id": "e_52", "source": "250", "target": "357", "color": "#777777", "width": 8.0}, {"id": "e_53", "source": "250", "target": "362", "color": "#777777", "width": 8.0}, {"id": "e_54", "source": "250", "target": "366", "color": "#777777", "width": 8.0}, {"id": "e_55", "source": "250", "target": "379", "color": "#777777", "width": 8.0}, {"id": "e_56", "source": "250", "target": "401", "color": "#777777", "width": 8.0}, {"id": "e_57", "source": "250", "target": "402", "color": "#777777", "width": 8.0}, {"id": "e_58", "source": "250", "target": "404", "color": "#777777", "width": 8.0}, {"id": "e_59", "source": "250", "target": "410", "color": "#777777", "width": 8.0}, {"id": "e_60", "source": "250", "target": "411", "color": "#777777", "width": 8.0}, {"id": "e_61", "source": "250", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_62", "source": "250", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_63", "source": "250", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_64", "source": "250", "target": "433", "color": "#777777", "width": 8.0}, {"id": "e_65", "source": "250", "target": "440", "color": "#777777", "width": 8.0}, {"id": "e_66", "source": "250", "target": "443", "color": "#777777", "width": 8.0}, {"id": "e_67", "source": "250", "target": "452", "color": "#777777", "width": 8.0}, {"id": "e_68", "source": "250", "target": "456", "color": "#777777", "width": 8.0}, {"id": "e_69", "source": "250", "target": "480", "color": "#777777", "width": 8.0}, {"id": "e_70", "source": "250", "target": "485", "color": "#777777", "width": 8.0}, {"id": "e_71", "source": "250", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_72", "source": "250", "target": "535", "color": "#777777", "width": 8.0}, {"id": "e_73", "source": "250", "target": "571", "color": "#777777", "width": 8.0}, {"id": "e_74", "source": "250", "target": "585", "color": "#777777", "width": 8.0}, {"id": "e_75", "source": "250", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_76", "source": "250", "target": "681", "color": "#777777", "width": 8.0}, {"id": "e_77", "source": "250", "target": "686", "color": "#777777", "width": 8.0}, {"id": "e_78", "source": "250", "target": "707", "color": "#777777", "width": 8.0}, {"id": "e_79", "source": "250", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_80", "source": "276", "target": "041", "color": "#777777", "width": 8.0}, {"id": "e_81", "source": "276", "target": "241", "color": "#777777", "width": 8.0}, {"id": "e_82", "source": "276", "target": "244", "color": "#777777", "width": 8.0}, {"id": "e_83", "source": "276", "target": "255", "color": "#777777", "width": 8.0}, {"id": "e_84", "source": "276", "target": "272", "color": "#777777", "width": 8.0}, {"id": "e_85", "source": "276", "target": "278", "color": "#777777", "width": 8.0}, {"id": "e_86", "source": "276", "target": "285", "color": "#777777", "width": 8.0}, {"id": "e_87", "source": "276", "target": "327", "color": "#777777", "width": 8.0}, {"id": "e_88", "source": "276", "target": "357", "color": "#777777", "width": 8.0}, {"id": "e_89", "source": "276", "target": "401", "color": "#777777", "width": 8.0}, {"id": "e_90", "source": "276", "target": "402", "color": "#777777", "width": 8.0}, {"id": "e_91", "source": "276", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_92", "source": "276", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_93", "source": "276", "target": "433", "color": "#777777", "width": 8.0}, {"id": "e_94", "source": "276", "target": "440", "color": "#777777", "width": 8.0}, {"id": "e_95", "source": "276", "target": "485", "color": "#777777", "width": 8.0}, {"id": "e_96", "source": "276", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_97", "source": "276", "target": "535", "color": "#777777", "width": 8.0}, {"id": "e_98", "source": "276", "target": "562", "color": "#777777", "width": 8.0}, {"id": "e_99", "source": "276", "target": "571", "color": "#777777", "width": 8.0}, {"id": "e_100", "source": "276", "target": "585", "color": "#777777", "width": 8.0}, {"id": "e_101", "source": "276", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_102", "source": "276", "target": "590", "color": "#777777", "width": 8.0}, {"id": "e_103", "source": "276", "target": "599", "color": "#777777", "width": 8.0}, {"id": "e_104", "source": "276", "target": "707", "color": "#777777", "width": 8.0}, {"id": "e_105", "source": "402", "target": "078", "color": "#777777", "width": 8.0}, {"id": "e_106", "source": "402", "target": "272", "color": "#777777", "width": 8.0}, {"id": "e_107", "source": "402", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_108", "source": "402", "target": "327", "color": "#777777", "width": 8.0}, {"id": "e_109", "source": "402", "target": "401", "color": "#777777", "width": 8.0}, {"id": "e_110", "source": "402", "target": "404", "color": "#777777", "width": 8.0}, {"id": "e_111", "source": "402", "target": "410", "color": "#777777", "width": 8.0}, {"id": "e_112", "source": "402", "target": "411", "color": "#777777", "width": 8.0}, {"id": "e_113", "source": "402", "target": "412", "color": "#777777", "width": 8.0}, {"id": "e_114", "source": "402", "target": "413", "color": "#777777", "width": 8.0}, {"id": "e_115", "source": "402", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_116", "source": "402", "target": "415", "color": "#777777", "width": 8.0}, {"id": "e_117", "source": "402", "target": "424", "color": "#777777", "width": 8.0}, {"id": "e_118", "source": "402", "target": "425", "color": "#777777", "width": 8.0}, {"id": "e_119", "source": "402", "target": "426", "color": "#777777", "width": 8.0}, {"id": "e_120", "source": "402", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_121", "source": "402", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_122", "source": "402", "target": "429", "color": "#777777", "width": 8.0}, {"id": "e_123", "source": "402", "target": "433", "color": "#777777", "width": 8.0}, {"id": "e_124", "source": "402", "target": "440", "color": "#777777", "width": 8.0}, {"id": "e_125", "source": "402", "target": "482", "color": "#777777", "width": 8.0}, {"id": "e_126", "source": "402", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_127", "source": "402", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_128", "source": "402", "target": "511", "color": "#777777", "width": 8.0}, {"id": "e_129", "source": "402", "target": "518", "color": "#777777", "width": 8.0}, {"id": "e_130", "source": "402", "target": "522", "color": "#777777", "width": 8.0}, {"id": "e_131", "source": "402", "target": "585", "color": "#777777", "width": 8.0}, {"id": "e_132", "source": "402", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_133", "source": "402", "target": "590", "color": "#777777", "width": 8.0}, {"id": "e_134", "source": "402", "target": "599", "color": "#777777", "width": 8.0}, {"id": "e_135", "source": "402", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_136", "source": "038", "target": "599", "color": "#777777", "width": 8.0}, {"id": "e_137", "source": "599", "target": "041", "color": "#777777", "width": 8.0}, {"id": "e_138", "source": "599", "target": "185", "color": "#777777", "width": 8.0}, {"id": "e_139", "source": "599", "target": "188", "color": "#777777", "width": 8.0}, {"id": "e_140", "source": "599", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_141", "source": "599", "target": "285", "color": "#777777", "width": 8.0}, {"id": "e_142", "source": "599", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_143", "source": "599", "target": "440", "color": "#777777", "width": 8.0}, {"id": "e_144", "source": "599", "target": "482", "color": "#777777", "width": 8.0}, {"id": "e_145", "source": "599", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_146", "source": "599", "target": "585", "color": "#777777", "width": 8.0}, {"id": "e_147", "source": "599", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_148", "source": "599", "target": "590", "color": "#777777", "width": 8.0}, {"id": "e_149", "source": "599", "target": "591", "color": "#777777", "width": 8.0}, {"id": "e_150", "source": "599", "target": "592", "color": "#777777", "width": 8.0}, {"id": "e_151", "source": "599", "target": "595", "color": "#777777", "width": 8.0}, {"id": "e_152", "source": "599", "target": "600", "color": "#777777", "width": 8.0}, {"id": "e_153", "source": "599", "target": "707", "color": "#777777", "width": 8.0}, {"id": "e_154", "source": "041", "target": "285", "color": "#777777", "width": 8.0}, {"id": "e_155", "source": "041", "target": "482", "color": "#777777", "width": 8.0}, {"id": "e_156", "source": "041", "target": "585", "color": "#777777", "width": 8.0}, {"id": "e_157", "source": "041", "target": "590", "color": "#777777", "width": 8.0}, {"id": "e_158", "source": "041", "target": "595", "color": "#777777", "width": 8.0}, {"id": "e_159", "source": "285", "target": "203", "color": "#777777", "width": 8.0}, {"id": "e_160", "source": "285", "target": "238", "color": "#777777", "width": 8.0}, {"id": "e_161", "source": "285", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_162", "source": "285", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_163", "source": "285", "target": "287", "color": "#777777", "width": 8.0}, {"id": "e_164", "source": "285", "target": "289", "color": "#777777", "width": 8.0}, {"id": "e_165", "source": "285", "target": "348", "color": "#777777", "width": 8.0}, {"id": "e_166", "source": "285", "target": "404", "color": "#777777", "width": 8.0}, {"id": "e_167", "source": "285", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_168", "source": "285", "target": "452", "color": "#777777", "width": 8.0}, {"id": "e_169", "source": "285", "target": "456", "color": "#777777", "width": 8.0}, {"id": "e_170", "source": "285", "target": "482", "color": "#777777", "width": 8.0}, {"id": "e_171", "source": "285", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_172", "source": "285", "target": "511", "color": "#777777", "width": 8.0}, {"id": "e_173", "source": "285", "target": "518", "color": "#777777", "width": 8.0}, {"id": "e_174", "source": "285", "target": "535", "color": "#777777", "width": 8.0}, {"id": "e_175", "source": "285", "target": "569", "color": "#777777", "width": 8.0}, {"id": "e_176", "source": "285", "target": "571", "color": "#777777", "width": 8.0}, {"id": "e_177", "source": "285", "target": "572", "color": "#777777", "width": 8.0}, {"id": "e_178", "source": "285", "target": "578", "color": "#777777", "width": 8.0}, {"id": "e_179", "source": "285", "target": "585", "color": "#777777", "width": 8.0}, {"id": "e_180", "source": "285", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_181", "source": "285", "target": "590", "color": "#777777", "width": 8.0}, {"id": "e_182", "source": "285", "target": "591", "color": "#777777", "width": 8.0}, {"id": "e_183", "source": "482", "target": "162", "color": "#777777", "width": 8.0}, {"id": "e_184", "source": "482", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_185", "source": "482", "target": "296", "color": "#777777", "width": 8.0}, {"id": "e_186", "source": "482", "target": "327", "color": "#777777", "width": 8.0}, {"id": "e_187", "source": "482", "target": "401", "color": "#777777", "width": 8.0}, {"id": "e_188", "source": "482", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_189", "source": "482", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_190", "source": "482", "target": "480", "color": "#777777", "width": 8.0}, {"id": "e_191", "source": "482", "target": "485", "color": "#777777", "width": 8.0}, {"id": "e_192", "source": "482", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_193", "source": "482", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_194", "source": "482", "target": "493", "color": "#777777", "width": 8.0}, {"id": "e_195", "source": "482", "target": "511", "color": "#777777", "width": 8.0}, {"id": "e_196", "source": "482", "target": "518", "color": "#777777", "width": 8.0}, {"id": "e_197", "source": "482", "target": "585", "color": "#777777", "width": 8.0}, {"id": "e_198", "source": "482", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_199", "source": "482", "target": "590", "color": "#777777", "width": 8.0}, {"id": "e_200", "source": "482", "target": "595", "color": "#777777", "width": 8.0}, {"id": "e_201", "source": "482", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_202", "source": "482", "target": "733", "color": "#777777", "width": 8.0}, {"id": "e_203", "source": "585", "target": "078", "color": "#777777", "width": 8.0}, {"id": "e_204", "source": "585", "target": "273", "color": "#777777", "width": 8.0}, {"id": "e_205", "source": "585", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_206", "source": "585", "target": "278", "color": "#777777", "width": 8.0}, {"id": "e_207", "source": "585", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_208", "source": "585", "target": "281", "color": "#777777", "width": 8.0}, {"id": "e_209", "source": "585", "target": "327", "color": "#777777", "width": 8.0}, {"id": "e_210", "source": "585", "target": "357", "color": "#777777", "width": 8.0}, {"id": "e_211", "source": "585", "target": "401", "color": "#777777", "width": 8.0}, {"id": "e_212", "source": "585", "target": "404", "color": "#777777", "width": 8.0}, {"id": "e_213", "source": "585", "target": "410", "color": "#777777", "width": 8.0}, {"id": "e_214", "source": "585", "target": "411", "color": "#777777", "width": 8.0}, {"id": "e_215", "source": "585", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_216", "source": "585", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_217", "source": "585", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_218", "source": "585", "target": "440", "color": "#777777", "width": 8.0}, {"id": "e_219", "source": "585", "target": "443", "color": "#777777", "width": 8.0}, {"id": "e_220", "source": "585", "target": "485", "color": "#777777", "width": 8.0}, {"id": "e_221", "source": "585", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_222", "source": "585", "target": "511", "color": "#777777", "width": 8.0}, {"id": "e_223", "source": "585", "target": "518", "color": "#777777", "width": 8.0}, {"id": "e_224", "source": "585", "target": "581", "color": "#777777", "width": 8.0}, {"id": "e_225", "source": "585", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_226", "source": "585", "target": "590", "color": "#777777", "width": 8.0}, {"id": "e_227", "source": "585", "target": "595", "color": "#777777", "width": 8.0}, {"id": "e_228", "source": "585", "target": "600", "color": "#777777", "width": 8.0}, {"id": "e_229", "source": "585", "target": "681", "color": "#777777", "width": 8.0}, {"id": "e_230", "source": "585", "target": "707", "color": "#777777", "width": 8.0}, {"id": "e_231", "source": "585", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_232", "source": "590", "target": "401", "color": "#777777", "width": 8.0}, {"id": "e_233", "source": "590", "target": "591", "color": "#777777", "width": 8.0}, {"id": "e_234", "source": "590", "target": "592", "color": "#777777", "width": 8.0}, {"id": "e_235", "source": "595", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_236", "source": "595", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_237", "source": "595", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_238", "source": "595", "target": "518", "color": "#777777", "width": 8.0}, {"id": "e_239", "source": "595", "target": "600", "color": "#777777", "width": 8.0}, {"id": "e_240", "source": "595", "target": "707", "color": "#777777", "width": 8.0}, {"id": "e_241", "source": "070", "target": "571", "color": "#777777", "width": 8.0}, {"id": "e_242", "source": "571", "target": "155", "color": "#777777", "width": 8.0}, {"id": "e_243", "source": "571", "target": "278", "color": "#777777", "width": 8.0}, {"id": "e_244", "source": "571", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_245", "source": "571", "target": "348", "color": "#777777", "width": 8.0}, {"id": "e_246", "source": "571", "target": "401", "color": "#777777", "width": 8.0}, {"id": "e_247", "source": "571", "target": "452", "color": "#777777", "width": 8.0}, {"id": "e_248", "source": "571", "target": "456", "color": "#777777", "width": 8.0}, {"id": "e_249", "source": "571", "target": "535", "color": "#777777", "width": 8.0}, {"id": "e_250", "source": "571", "target": "569", "color": "#777777", "width": 8.0}, {"id": "e_251", "source": "571", "target": "572", "color": "#777777", "width": 8.0}, {"id": "e_252", "source": "571", "target": "573", "color": "#777777", "width": 8.0}, {"id": "e_253", "source": "571", "target": "574", "color": "#777777", "width": 8.0}, {"id": "e_254", "source": "571", "target": "576", "color": "#777777", "width": 8.0}, {"id": "e_255", "source": "571", "target": "577", "color": "#777777", "width": 8.0}, {"id": "e_256", "source": "571", "target": "578", "color": "#777777", "width": 8.0}, {"id": "e_257", "source": "078", "target": "401", "color": "#777777", "width": 8.0}, {"id": "e_258", "source": "078", "target": "484", "color": "#777777", "width": 8.0}, {"id": "e_259", "source": "078", "target": "518", "color": "#777777", "width": 8.0}, {"id": "e_260", "source": "401", "target": "244", "color": "#777777", "width": 8.0}, {"id": "e_261", "source": "401", "target": "272", "color": "#777777", "width": 8.0}, {"id": "e_262", "source": "401", "target": "275", "color": "#777777", "width": 8.0}, {"id": "e_263", "source": "401", "target": "278", "color": "#777777", "width": 8.0}, {"id": "e_264", "source": "401", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_265", "source": "401", "target": "281", "color": "#777777", "width": 8.0}, {"id": "e_266", "source": "401", "target": "290", "color": "#777777", "width": 8.0}, {"id": "e_267", "source": "401", "target": "300", "color": "#777777", "width": 8.0}, {"id": "e_268", "source": "401", "target": "327", "color": "#777777", "width": 8.0}, {"id": "e_269", "source": "401", "target": "410", "color": "#777777", "width": 8.0}, {"id": "e_270", "source": "401", "target": "411", "color": "#777777", "width": 8.0}, {"id": "e_271", "source": "401", "target": "413", "color": "#777777", "width": 8.0}, {"id": "e_272", "source": "401", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_273", "source": "401", "target": "424", "color": "#777777", "width": 8.0}, {"id": "e_274", "source": "401", "target": "425", "color": "#777777", "width": 8.0}, {"id": "e_275", "source": "401", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_276", "source": "401", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_277", "source": "401", "target": "429", "color": "#777777", "width": 8.0}, {"id": "e_278", "source": "401", "target": "433", "color": "#777777", "width": 8.0}, {"id": "e_279", "source": "401", "target": "434", "color": "#777777", "width": 8.0}, {"id": "e_280", "source": "401", "target": "435", "color": "#777777", "width": 8.0}, {"id": "e_281", "source": "401", "target": "440", "color": "#777777", "width": 8.0}, {"id": "e_282", "source": "401", "target": "441", "color": "#777777", "width": 8.0}, {"id": "e_283", "source": "401", "target": "443", "color": "#777777", "width": 8.0}, {"id": "e_284", "source": "401", "target": "456", "color": "#777777", "width": 8.0}, {"id": "e_285", "source": "401", "target": "485", "color": "#777777", "width": 8.0}, {"id": "e_286", "source": "401", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_287", "source": "401", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_288", "source": "401", "target": "492", "color": "#777777", "width": 8.0}, {"id": "e_289", "source": "401", "target": "518", "color": "#777777", "width": 8.0}, {"id": "e_290", "source": "401", "target": "530", "color": "#777777", "width": 8.0}, {"id": "e_291", "source": "401", "target": "535", "color": "#777777", "width": 8.0}, {"id": "e_292", "source": "401", "target": "574", "color": "#777777", "width": 8.0}, {"id": "e_293", "source": "401", "target": "577", "color": "#777777", "width": 8.0}, {"id": "e_294", "source": "401", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_295", "source": "401", "target": "733", "color": "#777777", "width": 8.0}, {"id": "e_296", "source": "484", "target": "518", "color": "#777777", "width": 8.0}, {"id": "e_297", "source": "518", "target": "079", "color": "#777777", "width": 8.0}, {"id": "e_298", "source": "518", "target": "162", "color": "#777777", "width": 8.0}, {"id": "e_299", "source": "518", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_300", "source": "518", "target": "278", "color": "#777777", "width": 8.0}, {"id": "e_301", "source": "518", "target": "300", "color": "#777777", "width": 8.0}, {"id": "e_302", "source": "518", "target": "327", "color": "#777777", "width": 8.0}, {"id": "e_303", "source": "518", "target": "331", "color": "#777777", "width": 8.0}, {"id": "e_304", "source": "518", "target": "404", "color": "#777777", "width": 8.0}, {"id": "e_305", "source": "518", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_306", "source": "518", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_307", "source": "518", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_308", "source": "518", "target": "429", "color": "#777777", "width": 8.0}, {"id": "e_309", "source": "518", "target": "431", "color": "#777777", "width": 8.0}, {"id": "e_310", "source": "518", "target": "480", "color": "#777777", "width": 8.0}, {"id": "e_311", "source": "518", "target": "481", "color": "#777777", "width": 8.0}, {"id": "e_312", "source": "518", "target": "483", "color": "#777777", "width": 8.0}, {"id": "e_313", "source": "518", "target": "485", "color": "#777777", "width": 8.0}, {"id": "e_314", "source": "518", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_315", "source": "518", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_316", "source": "518", "target": "511", "color": "#777777", "width": 8.0}, {"id": "e_317", "source": "518", "target": "515", "color": "#777777", "width": 8.0}, {"id": "e_318", "source": "518", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_319", "source": "102", "target": "707", "color": "#777777", "width": 8.0}, {"id": "e_320", "source": "102", "target": "710", "color": "#777777", "width": 8.0}, {"id": "e_321", "source": "707", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_322", "source": "707", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_323", "source": "707", "target": "357", "color": "#777777", "width": 8.0}, {"id": "e_324", "source": "707", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_325", "source": "707", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_326", "source": "707", "target": "440", "color": "#777777", "width": 8.0}, {"id": "e_327", "source": "707", "target": "443", "color": "#777777", "width": 8.0}, {"id": "e_328", "source": "707", "target": "681", "color": "#777777", "width": 8.0}, {"id": "e_329", "source": "707", "target": "686", "color": "#777777", "width": 8.0}, {"id": "e_330", "source": "707", "target": "710", "color": "#777777", "width": 8.0}, {"id": "e_331", "source": "707", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_332", "source": "710", "target": "443", "color": "#777777", "width": 8.0}, {"id": "e_333", "source": "710", "target": "515", "color": "#777777", "width": 8.0}, {"id": "e_334", "source": "710", "target": "714", "color": "#777777", "width": 8.0}, {"id": "e_335", "source": "103", "target": "153", "color": "#777777", "width": 8.0}, {"id": "e_336", "source": "103", "target": "154", "color": "#777777", "width": 8.0}, {"id": "e_337", "source": "103", "target": "157", "color": "#777777", "width": 8.0}, {"id": "e_338", "source": "103", "target": "162", "color": "#777777", "width": 8.0}, {"id": "e_339", "source": "103", "target": "171", "color": "#777777", "width": 8.0}, {"id": "e_340", "source": "103", "target": "172", "color": "#777777", "width": 8.0}, {"id": "e_341", "source": "103", "target": "189", "color": "#777777", "width": 8.0}, {"id": "e_342", "source": "103", "target": "196", "color": "#777777", "width": 8.0}, {"id": "e_343", "source": "103", "target": "197", "color": "#777777", "width": 8.0}, {"id": "e_344", "source": "103", "target": "198", "color": "#777777", "width": 8.0}, {"id": "e_345", "source": "103", "target": "338", "color": "#777777", "width": 8.0}, {"id": "e_346", "source": "103", "target": "560", "color": "#777777", "width": 8.0}, {"id": "e_347", "source": "103", "target": "174", "color": "#777777", "width": 8.0}, {"id": "e_348", "source": "103", "target": "183", "color": "#777777", "width": 8.0}, {"id": "e_349", "source": "153", "target": "154", "color": "#777777", "width": 8.0}, {"id": "e_350", "source": "153", "target": "197", "color": "#777777", "width": 8.0}, {"id": "e_351", "source": "153", "target": "560", "color": "#777777", "width": 8.0}, {"id": "e_352", "source": "162", "target": "198", "color": "#777777", "width": 8.0}, {"id": "e_353", "source": "162", "target": "511", "color": "#777777", "width": 8.0}, {"id": "e_354", "source": "171", "target": "196", "color": "#777777", "width": 8.0}, {"id": "e_355", "source": "172", "target": "173", "color": "#777777", "width": 8.0}, {"id": "e_356", "source": "172", "target": "196", "color": "#777777", "width": 8.0}, {"id": "e_357", "source": "172", "target": "198", "color": "#777777", "width": 8.0}, {"id": "e_358", "source": "172", "target": "216", "color": "#777777", "width": 8.0}, {"id": "e_359", "source": "172", "target": "709", "color": "#777777", "width": 8.0}, {"id": "e_360", "source": "189", "target": "236", "color": "#777777", "width": 8.0}, {"id": "e_361", "source": "196", "target": "198", "color": "#777777", "width": 8.0}, {"id": "e_362", "source": "196", "target": "174", "color": "#777777", "width": 8.0}, {"id": "e_363", "source": "197", "target": "198", "color": "#777777", "width": 8.0}, {"id": "e_364", "source": "197", "target": "560", "color": "#777777", "width": 8.0}, {"id": "e_365", "source": "197", "target": "174", "color": "#777777", "width": 8.0}, {"id": "e_366", "source": "198", "target": "174", "color": "#777777", "width": 8.0}, {"id": "e_367", "source": "560", "target": "550", "color": "#777777", "width": 8.0}, {"id": "e_368", "source": "560", "target": "552", "color": "#777777", "width": 8.0}, {"id": "e_369", "source": "560", "target": "553", "color": "#777777", "width": 8.0}, {"id": "e_370", "source": "560", "target": "562", "color": "#777777", "width": 8.0}, {"id": "e_371", "source": "560", "target": "568", "color": "#777777", "width": 8.0}, {"id": "e_372", "source": "174", "target": "233", "color": "#777777", "width": 8.0}, {"id": "e_373", "source": "174", "target": "521", "color": "#777777", "width": 8.0}, {"id": "e_374", "source": "174", "target": "610", "color": "#777777", "width": 8.0}, {"id": "e_375", "source": "136", "target": "440", "color": "#777777", "width": 8.0}, {"id": "e_376", "source": "440", "target": "272", "color": "#777777", "width": 8.0}, {"id": "e_377", "source": "440", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_378", "source": "440", "target": "357", "color": "#777777", "width": 8.0}, {"id": "e_379", "source": "440", "target": "411", "color": "#777777", "width": 8.0}, {"id": "e_380", "source": "440", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_381", "source": "440", "target": "424", "color": "#777777", "width": 8.0}, {"id": "e_382", "source": "440", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_383", "source": "440", "target": "433", "color": "#777777", "width": 8.0}, {"id": "e_384", "source": "440", "target": "443", "color": "#777777", "width": 8.0}, {"id": "e_385", "source": "440", "target": "444", "color": "#777777", "width": 8.0}, {"id": "e_386", "source": "440", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_387", "source": "440", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_388", "source": "440", "target": "681", "color": "#777777", "width": 8.0}, {"id": "e_389", "source": "440", "target": "686", "color": "#777777", "width": 8.0}, {"id": "e_390", "source": "440", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_391", "source": "155", "target": "452", "color": "#777777", "width": 8.0}, {"id": "e_392", "source": "155", "target": "456", "color": "#777777", "width": 8.0}, {"id": "e_393", "source": "452", "target": "278", "color": "#777777", "width": 8.0}, {"id": "e_394", "source": "452", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_395", "source": "452", "target": "348", "color": "#777777", "width": 8.0}, {"id": "e_396", "source": "452", "target": "456", "color": "#777777", "width": 8.0}, {"id": "e_397", "source": "452", "target": "572", "color": "#777777", "width": 8.0}, {"id": "e_398", "source": "452", "target": "578", "color": "#777777", "width": 8.0}, {"id": "e_399", "source": "456", "target": "278", "color": "#777777", "width": 8.0}, {"id": "e_400", "source": "456", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_401", "source": "456", "target": "348", "color": "#777777", "width": 8.0}, {"id": "e_402", "source": "456", "target": "535", "color": "#777777", "width": 8.0}, {"id": "e_403", "source": "456", "target": "569", "color": "#777777", "width": 8.0}, {"id": "e_404", "source": "456", "target": "572", "color": "#777777", "width": 8.0}, {"id": "e_405", "source": "456", "target": "576", "color": "#777777", "width": 8.0}, {"id": "e_406", "source": "456", "target": "578", "color": "#777777", "width": 8.0}, {"id": "e_407", "source": "511", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_408", "source": "511", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_409", "source": "511", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_410", "source": "511", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_411", "source": "511", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_412", "source": "511", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_413", "source": "173", "target": "216", "color": "#777777", "width": 8.0}, {"id": "e_414", "source": "173", "target": "550", "color": "#777777", "width": 8.0}, {"id": "e_415", "source": "173", "target": "702", "color": "#777777", "width": 8.0}, {"id": "e_416", "source": "216", "target": "702", "color": "#777777", "width": 8.0}, {"id": "e_417", "source": "550", "target": "553", "color": "#777777", "width": 8.0}, {"id": "e_418", "source": "550", "target": "574", "color": "#777777", "width": 8.0}, {"id": "e_419", "source": "550", "target": "600", "color": "#777777", "width": 8.0}, {"id": "e_420", "source": "185", "target": "188", "color": "#777777", "width": 8.0}, {"id": "e_421", "source": "185", "target": "600", "color": "#777777", "width": 8.0}, {"id": "e_422", "source": "188", "target": "236", "color": "#777777", "width": 8.0}, {"id": "e_423", "source": "188", "target": "591", "color": "#777777", "width": 8.0}, {"id": "e_424", "source": "600", "target": "594", "color": "#777777", "width": 8.0}, {"id": "e_425", "source": "600", "target": "601", "color": "#777777", "width": 8.0}, {"id": "e_426", "source": "591", "target": "592", "color": "#777777", "width": 8.0}, {"id": "e_427", "source": "200", "target": "202", "color": "#777777", "width": 8.0}, {"id": "e_428", "source": "202", "target": "279", "color": "#777777", "width": 8.0}, {"id": "e_429", "source": "203", "target": "238", "color": "#777777", "width": 8.0}, {"id": "e_430", "source": "203", "target": "273", "color": "#777777", "width": 8.0}, {"id": "e_431", "source": "238", "target": "289", "color": "#777777", "width": 8.0}, {"id": "e_432", "source": "227", "target": "241", "color": "#777777", "width": 8.0}, {"id": "e_433", "source": "227", "target": "252", "color": "#777777", "width": 8.0}, {"id": "e_434", "source": "252", "target": "275", "color": "#777777", "width": 8.0}, {"id": "e_435", "source": "244", "target": "327", "color": "#777777", "width": 8.0}, {"id": "e_436", "source": "244", "target": "493", "color": "#777777", "width": 8.0}, {"id": "e_437", "source": "244", "target": "562", "color": "#777777", "width": 8.0}, {"id": "e_438", "source": "327", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_439", "source": "327", "target": "278", "color": "#777777", "width": 8.0}, {"id": "e_440", "source": "327", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_441", "source": "327", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_442", "source": "327", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_443", "source": "327", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_444", "source": "327", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_445", "source": "493", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_446", "source": "493", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_447", "source": "493", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_448", "source": "562", "target": "277", "color": "#777777", "width": 8.0}, {"id": "e_449", "source": "562", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_450", "source": "562", "target": "553", "color": "#777777", "width": 8.0}, {"id": "e_451", "source": "562", "target": "567", "color": "#777777", "width": 8.0}, {"id": "e_452", "source": "562", "target": "569", "color": "#777777", "width": 8.0}, {"id": "e_453", "source": "272", "target": "278", "color": "#777777", "width": 8.0}, {"id": "e_454", "source": "272", "target": "340", "color": "#777777", "width": 8.0}, {"id": "e_455", "source": "272", "target": "410", "color": "#777777", "width": 8.0}, {"id": "e_456", "source": "272", "target": "411", "color": "#777777", "width": 8.0}, {"id": "e_457", "source": "272", "target": "412", "color": "#777777", "width": 8.0}, {"id": "e_458", "source": "272", "target": "413", "color": "#777777", "width": 8.0}, {"id": "e_459", "source": "272", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_460", "source": "272", "target": "425", "color": "#777777", "width": 8.0}, {"id": "e_461", "source": "272", "target": "426", "color": "#777777", "width": 8.0}, {"id": "e_462", "source": "272", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_463", "source": "272", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_464", "source": "272", "target": "433", "color": "#777777", "width": 8.0}, {"id": "e_465", "source": "277", "target": "278", "color": "#777777", "width": 8.0}, {"id": "e_466", "source": "277", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_467", "source": "277", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_468", "source": "277", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_469", "source": "277", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_470", "source": "277", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_471", "source": "277", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_472", "source": "278", "target": "280", "color": "#777777", "width": 8.0}, {"id": "e_473", "source": "278", "target": "348", "color": "#777777", "width": 8.0}, {"id": "e_474", "source": "278", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_475", "source": "278", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_476", "source": "278", "target": "577", "color": "#777777", "width": 8.0}, {"id": "e_477", "source": "280", "target": "281", "color": "#777777", "width": 8.0}, {"id": "e_478", "source": "280", "target": "348", "color": "#777777", "width": 8.0}, {"id": "e_479", "source": "280", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_480", "source": "280", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_481", "source": "280", "target": "535", "color": "#777777", "width": 8.0}, {"id": "e_482", "source": "280", "target": "556", "color": "#777777", "width": 8.0}, {"id": "e_483", "source": "280", "target": "569", "color": "#777777", "width": 8.0}, {"id": "e_484", "source": "280", "target": "578", "color": "#777777", "width": 8.0}, {"id": "e_485", "source": "280", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_486", "source": "357", "target": "356", "color": "#777777", "width": 8.0}, {"id": "e_487", "source": "357", "target": "722", "color": "#777777", "width": 8.0}, {"id": "e_488", "source": "357", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_489", "source": "362", "target": "360", "color": "#777777", "width": 8.0}, {"id": "e_490", "source": "362", "target": "361", "color": "#777777", "width": 8.0}, {"id": "e_491", "source": "362", "target": "366", "color": "#777777", "width": 8.0}, {"id": "e_492", "source": "362", "target": "379", "color": "#777777", "width": 8.0}, {"id": "e_493", "source": "366", "target": "360", "color": "#777777", "width": 8.0}, {"id": "e_494", "source": "366", "target": "361", "color": "#777777", "width": 8.0}, {"id": "e_495", "source": "366", "target": "365", "color": "#777777", "width": 8.0}, {"id": "e_496", "source": "366", "target": "379", "color": "#777777", "width": 8.0}, {"id": "e_497", "source": "379", "target": "361", "color": "#777777", "width": 8.0}, {"id": "e_498", "source": "404", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_499", "source": "410", "target": "411", "color": "#777777", "width": 8.0}, {"id": "e_500", "source": "410", "target": "412", "color": "#777777", "width": 8.0}, {"id": "e_501", "source": "410", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_502", "source": "410", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_503", "source": "410", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_504", "source": "411", "target": "413", "color": "#777777", "width": 8.0}, {"id": "e_505", "source": "411", "target": "414", "color": "#777777", "width": 8.0}, {"id": "e_506", "source": "411", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_507", "source": "414", "target": "412", "color": "#777777", "width": 8.0}, {"id": "e_508", "source": "414", "target": "413", "color": "#777777", "width": 8.0}, {"id": "e_509", "source": "414", "target": "424", "color": "#777777", "width": 8.0}, {"id": "e_510", "source": "414", "target": "427", "color": "#777777", "width": 8.0}, {"id": "e_511", "source": "414", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_512", "source": "414", "target": "429", "color": "#777777", "width": 8.0}, {"id": "e_513", "source": "414", "target": "433", "color": "#777777", "width": 8.0}, {"id": "e_514", "source": "414", "target": "441", "color": "#777777", "width": 8.0}, {"id": "e_515", "source": "414", "target": "442", "color": "#777777", "width": 8.0}, {"id": "e_516", "source": "414", "target": "443", "color": "#777777", "width": 8.0}, {"id": "e_517", "source": "414", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_518", "source": "414", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_519", "source": "414", "target": "681", "color": "#777777", "width": 8.0}, {"id": "e_520", "source": "414", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_521", "source": "427", "target": "413", "color": "#777777", "width": 8.0}, {"id": "e_522", "source": "427", "target": "424", "color": "#777777", "width": 8.0}, {"id": "e_523", "source": "427", "target": "425", "color": "#777777", "width": 8.0}, {"id": "e_524", "source": "427", "target": "428", "color": "#777777", "width": 8.0}, {"id": "e_525", "source": "427", "target": "429", "color": "#777777", "width": 8.0}, {"id": "e_526", "source": "427", "target": "441", "color": "#777777", "width": 8.0}, {"id": "e_527", "source": "427", "target": "453", "color": "#777777", "width": 8.0}, {"id": "e_528", "source": "427", "target": "485", "color": "#777777", "width": 8.0}, {"id": "e_529", "source": "427", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_530", "source": "427", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_531", "source": "427", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_532", "source": "428", "target": "421", "color": "#777777", "width": 8.0}, {"id": "e_533", "source": "428", "target": "425", "color": "#777777", "width": 8.0}, {"id": "e_534", "source": "428", "target": "429", "color": "#777777", "width": 8.0}, {"id": "e_535", "source": "428", "target": "441", "color": "#777777", "width": 8.0}, {"id": "e_536", "source": "428", "target": "485", "color": "#777777", "width": 8.0}, {"id": "e_537", "source": "428", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_538", "source": "428", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_539", "source": "428", "target": "586", "color": "#777777", "width": 8.0}, {"id": "e_540", "source": "428", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_541", "source": "433", "target": "443", "color": "#777777", "width": 8.0}, {"id": "e_542", "source": "433", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_543", "source": "443", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_544", "source": "443", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_545", "source": "485", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_546", "source": "485", "target": "491", "color": "#777777", "width": 8.0}, {"id": "e_547", "source": "491", "target": "424", "color": "#777777", "width": 8.0}, {"id": "e_548", "source": "491", "target": "441", "color": "#777777", "width": 8.0}, {"id": "e_549", "source": "491", "target": "486", "color": "#777777", "width": 8.0}, {"id": "e_550", "source": "491", "target": "577", "color": "#777777", "width": 8.0}, {"id": "e_551", "source": "535", "target": "553", "color": "#777777", "width": 8.0}, {"id": "e_552", "source": "535", "target": "574", "color": "#777777", "width": 8.0}, {"id": "e_553", "source": "681", "target": "730", "color": "#777777", "width": 8.0}, {"id": "e_554", "source": "348", "target": "572", "color": "#777777", "width": 8.0}, {"id": "e_555", "source": "577", "target": "574", "color": "#777777", "width": 8.0}, {"id": "e_556", "source": "556", "target": "555", "color": "#777777", "width": 8.0}, {"id": "e_557", "source": "569", "target": "455", "color": "#777777", "width": 8.0}, {"id": "e_558", "source": "569", "target": "567", "color": "#777777", "width": 8.0}, {"id": "e_559", "source": "296", "target": "301", "color": "#777777", "width": 8.0}, {"id": "e_560", "source": "722", "target": "724", "color": "#777777", "width": 8.0}, {"id": "e_561", "source": "424", "target": "421", "color": "#777777", "width": 8.0}, {"id": "e_562", "source": "424", "target": "441", "color": "#777777", "width": 8.0}, {"id": "e_563", "source": "429", "target": "522", "color": "#777777", "width": 8.0}, {"id": "e_564", "source": "441", "target": "442", "color": "#777777", "width": 8.0}, {"id": "e_565", "source": "574", "target": "553", "color": "#777777", "width": 8.0}, {"id": "e_566", "source": "574", "target": "567", "color": "#777777", "width": 8.0}, {"id": "e_567", "source": "574", "target": "568", "color": "#777777", "width": 8.0}, {"id": "e_568", "source": "574", "target": "575", "color": "#777777", "width": 8.0}, {"id": "e_569", "source": "574", "target": "576", "color": "#777777", "width": 8.0}, {"id": "e_570", "source": "733", "target": "522", "color": "#777777", "width": 8.0}, {"id": "e_571", "source": "415", "target": "453", "color": "#777777", "width": 8.0}, {"id": "e_572", "source": "522", "target": "521", "color": "#777777", "width": 8.0}, {"id": "e_573", "source": "522", "target": "523", "color": "#777777", "width": 8.0}, {"id": "e_574", "source": "522", "target": "525", "color": "#777777", "width": 8.0}, {"id": "e_575", "source": "470", "target": "478", "color": "#777777", "width": 8.0}, {"id": "e_576", "source": "515", "target": "714", "color": "#777777", "width": 8.0}, {"id": "e_577", "source": "521", "target": "523", "color": "#777777", "width": 8.0}, {"id": "e_578", "source": "553", "target": "568", "color": "#777777", "width": 8.0}, {"id": "e_579", "source": "553", "target": "728", "color": "#777777", "width": 8.0}, {"id": "e_580", "source": "568", "target": "567", "color": "#777777", "width": 8.0}, {"id": "e_581", "source": "715", "target": "726", "color": "#777777", "width": 8.0}, {"id": "e_582", "source": "621", "target": "622", "color": "#777777", "width": 8.0}];
+
+const canvas = document.getElementById("netCanvas");
+const ctx = canvas.getContext("2d");
+const tooltip = document.getElementById("hoverTooltip");
+
+let width = window.innerWidth;
+let height = window.innerHeight;
+const dpr = window.devicePixelRatio || 1;
+
+function resizeCanvas() {
+    width = window.innerWidth;
+    height = window.innerHeight;
+    canvas.width = Math.floor(width * dpr);
+    canvas.height = Math.floor(height * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+resizeCanvas();
+
+const nodes = rawNodes.map(n => ({
+    ...n,
+    vx: 0,
+    vy: 0,
+    pinned: false,
+    highlighted: false
+}));
+
+const nodeById = new Map(nodes.map(n => [n.id, n]));
+const adj = new Map(nodes.map(n => [n.id, new Set()]));
+
+const edges = rawEdges.map(e => {
+    if (adj.has(e.source) && adj.has(e.target)) {
+        adj.get(e.source).add(e.target);
+        adj.get(e.target).add(e.source);
+    }
+    return { ...e };
+});
+
+function escapeCsvCell(val) {
+    const s = String(val ?? "");
+    if (/[",\n\r]/.test(s)) {
+        return `"${s.replace(/"/g, '""')}"`;
+    }
+    return s;
+}
+
+function downloadCsv(filenameCsv, lines) {
+    const csvContent = lines.join("\n");
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = filenameCsv;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function exportEdgelistCsv() {
+    const lines = ["disease1,disease2"];
+    edges.forEach(e => {
+        const a = nodeById.get(e.source);
+        const b = nodeById.get(e.target);
+        const d1 = a ? (a.icd || a.id) : e.source;
+        const d2 = b ? (b.icd || b.id) : e.target;
+        lines.push(`${escapeCsvCell(d1)},${escapeCsvCell(d2)}`);
+    });
+    downloadCsv("edgelist.csv", lines);
+}
+
+function getSymbolSvg(kind, color, size = 16) {
+    const fill = color || "#7F7F7F";
+    const stroke = "#111111";
+    const sw = 5;
+    let body = "";
+
+    if (kind === "circle") {
+        body = `<circle cx="50" cy="50" r="34" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    } else if (kind === "square") {
+        body = `<rect x="18" y="18" width="64" height="64" rx="4" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    } else if (kind === "triangle_up") {
+        body = `<polygon points="50,14 88,82 12,82" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    } else if (kind === "triangle_down") {
+        body = `<polygon points="50,86 88,18 12,18" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    } else if (kind === "triangle_left") {
+        body = `<polygon points="14,50 82,12 82,88" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    } else if (kind === "triangle_right") {
+        body = `<polygon points="86,50 18,12 18,88" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    } else if (kind === "diamond") {
+        body = `<polygon points="50,12 86,50 50,88 14,50" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    } else if (kind === "plus") {
+        body = `<polygon points="37,14 63,14 63,37 86,37 86,63 63,63 63,86 37,86 37,63 14,63 14,37 37,37" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    } else if (kind === "cross") {
+        body = `<polygon points="24,12 50,38 76,12 88,24 62,50 88,76 76,88 50,62 24,88 12,76 38,50 12,24" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    } else if (kind === "star") {
+        body = `<polygon points="50,10 61,36 90,38 68,57 75,86 50,71 25,86 32,57 10,38 39,36" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    } else if (kind === "hexagon") {
+        body = `<polygon points="50,12 84,31 84,69 50,88 16,69 16,31" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    } else if (kind === "octagon") {
+        body = `<polygon points="32,14 68,14 86,32 86,68 68,86 32,86 14,68 14,32" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+    } else {
+        body = `<circle cx="50" cy="50" r="34" fill="${fill}" stroke="${stroke}" stroke-width="${sw}"/>`;
+    }
+
+    return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="${size}" height="${size}">${body}</svg>`;
+}
+
+let camX = 0;
+let camY = 0;
+let camZoom = 0.55;
+let isPanning = false;
+let panStartX = 0;
+let panStartY = 0;
+let draggedNode = null;
+let dragMoved = false;
+let hoveredNode = null;
+let selectedNodeId = null;
+let physicsEnabled = false;
+let legendCollapsed = false;
+let searchBarCollapsed = false;
+
+function getFirstNeighborsList(nodeId) {
+    const ids = Array.from(adj.get(nodeId) || []).filter(id => id !== nodeId && nodeById.has(id));
+    return ids
+        .map(id => nodeById.get(id))
+        .sort((a, b) => (b.degree - a.degree) || String(a.icd).localeCompare(String(b.icd)));
+}
+
+function updateNeighborsPanel() {
+    const panel = document.getElementById("neighbors-panel");
+    const titleEl = document.getElementById("neighborsTitle");
+    const subEl = document.getElementById("neighborsSubtitle");
+    const listEl = document.getElementById("neighborsList");
+    if (!panel || !titleEl || !subEl || !listEl) return;
+
+    if (!selectedNodeId || !nodeById.has(selectedNodeId)) {
+        panel.style.display = "none";
+        listEl.innerHTML = "";
+        return;
+    }
+
+    const src = nodeById.get(selectedNodeId);
+    const neighbors = getFirstNeighborsList(selectedNodeId);
+
+    titleEl.textContent = `${src.icd} — 1st Neighbors (${neighbors.length})`;
+    subEl.textContent = `${src.description} · Degree: ${src.degree}`;
+
+    if (neighbors.length === 0) {
+        listEl.innerHTML = `<div style="font-size:12px;color:#aaaaaa;padding:6px 2px;">No 1st-degree neighbors found.</div>`;
+    } else {
+        listEl.innerHTML = neighbors.map(nb => `
+            <div class="neighbor-item" onclick="selectNodeById('${String(nb.id).replace(/'/g, "\\'")}')">
+                <div class="neighbor-top">
+                    <span class="neighbor-code-wrap">
+                        <span class="neighbor-icon">${getSymbolSvg(nb.shape, nb.color, 15)}</span>
+                        <span>${nb.icd}</span>
+                    </span>
+                    <span style="color:#cccccc;font-size:11px;">deg ${nb.degree}</span>
+                </div>
+                <div class="neighbor-desc">${nb.description}</div>
+            </div>
+        `).join("");
+    }
+
+    panel.style.display = "flex";
+}
+
+function selectNodeById(nodeId) {
+    if (!nodeId || !nodeById.has(nodeId)) {
+        selectedNodeId = null;
+    } else {
+        selectedNodeId = (selectedNodeId === nodeId) ? null : nodeId;
+    }
+    updateNeighborsPanel();
+}
+
+function clearSelection() {
+    selectedNodeId = null;
+    updateNeighborsPanel();
+}
+
+function exportNeighborsCsv() {
+    if (!selectedNodeId || !nodeById.has(selectedNodeId)) return;
+    const src = nodeById.get(selectedNodeId);
+    const neighbors = getFirstNeighborsList(selectedNodeId);
+    const lines = ["icd,description,chapter,degree"];
+    neighbors.forEach(nb => {
+        lines.push([
+            escapeCsvCell(nb.icd),
+            escapeCsvCell(nb.description),
+            escapeCsvCell(nb.chapter),
+            escapeCsvCell(nb.degree)
+        ].join(","));
+    });
+    const codiceIcd = String(src.icd || src.id).trim();
+    downloadCsv(`neighbors_${codiceIcd}.csv`, lines);
+}
+
+function toggleLegend() {
+    legendCollapsed = !legendCollapsed;
+    const panel = document.getElementById("custom_legend");
+    const btn = document.getElementById("legendToggleBtn");
+    if (panel) panel.classList.toggle("collapsed", legendCollapsed);
+    if (btn) btn.innerText = legendCollapsed ? "SHOW LEGEND" : "HIDE LEGEND";
+}
+
+function toggleSearchBar() {
+    searchBarCollapsed = !searchBarCollapsed;
+    const panel = document.getElementById("network-controls");
+    const btn = document.getElementById("searchToggleBtn");
+    if (panel) panel.classList.toggle("collapsed", searchBarCollapsed);
+    if (btn) btn.innerText = searchBarCollapsed ? "SHOW SEARCH BAR" : "HIDE SEARCH BAR";
+}
+
+function hexToRgba(hex, alpha) {
+    const clean = (hex || "#777777").replace("#", "");
+    if (clean.length !== 6) return `rgba(119,119,119,${alpha})`;
+    const r = parseInt(clean.slice(0, 2), 16);
+    const g = parseInt(clean.slice(2, 4), 16);
+    const b = parseInt(clean.slice(4, 6), 16);
+    return `rgba(${r},${g},${b},${alpha})`;
+}
+
+function worldToScreen(wx, wy) {
+    return {
+        x: width * 0.5 + (wx - camX) * camZoom,
+        y: height * 0.5 + (wy - camY) * camZoom
+    };
+}
+
+function screenToWorld(sx, sy) {
+    return {
+        x: (sx - width * 0.5) / camZoom + camX,
+        y: (sy - height * 0.5) / camZoom + camY
+    };
+}
+
+function fitToView(targetIds = null, duration = 600) {
+    const list = (targetIds && targetIds.length > 0)
+        ? nodes.filter(n => targetIds.includes(n.id))
+        : nodes;
+    if (list.length === 0) return;
+
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+    list.forEach(n => {
+        const pad = (n.r || 12) + 50;
+        if (n.x - pad < minX) minX = n.x - pad;
+        if (n.x + pad > maxX) maxX = n.x + pad;
+        if (n.y - pad < minY) minY = n.y - pad;
+        if (n.y + pad > maxY) maxY = n.y + pad;
+    });
+
+    const spanW = Math.max(maxX - minX, 200);
+    const spanH = Math.max(maxY - minY, 200);
+    const availW = Math.max(width - 420, 300);
+    const availH = Math.max(height - 140, 250);
+    const targetZoom = Math.min(availW / spanW, availH / spanH, 2.5);
+    const targetX = (minX + maxX) * 0.5;
+    const targetY = (minY + maxY) * 0.5;
+
+    if (duration <= 0) {
+        camX = targetX;
+        camY = targetY;
+        camZoom = Math.max(targetZoom, 0.08);
+        return;
+    }
+
+    const startX = camX, startY = camY, startZ = camZoom;
+    const endZ = Math.max(targetZoom, 0.08);
+    const t0 = performance.now();
+
+    function stepAnim(now) {
+        const t = Math.min((now - t0) / duration, 1);
+        const ease = t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+        camX = startX + (targetX - startX) * ease;
+        camY = startY + (targetY - startY) * ease;
+        camZoom = startZ + (endZ - startZ) * ease;
+        if (t < 1) requestAnimationFrame(stepAnim);
+    }
+    requestAnimationFrame(stepAnim);
+}
+
+function drawSymbol(kind, color, sx, sy, sr) {
+    ctx.save();
+    ctx.fillStyle = color;
+    ctx.strokeStyle = "#111111";
+    ctx.lineWidth = Math.max(1.2, sr * 0.12);
+    ctx.lineJoin = "round";
+
+    if (kind === "circle") {
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+    } else if (kind === "square") {
+        const s = sr * 1.65;
+        ctx.beginPath();
+        ctx.rect(sx - s * 0.5, sy - s * 0.5, s, s);
+        ctx.fill();
+        ctx.stroke();
+    } else if (kind === "diamond") {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - sr * 1.15);
+        ctx.lineTo(sx + sr * 1.05, sy);
+        ctx.lineTo(sx, sy + sr * 1.15);
+        ctx.lineTo(sx - sr * 1.05, sy);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else if (kind === "triangle_up") {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy - sr * 1.1);
+        ctx.lineTo(sx + sr * 1.05, sy + sr * 0.9);
+        ctx.lineTo(sx - sr * 1.05, sy + sr * 0.9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else if (kind === "triangle_down") {
+        ctx.beginPath();
+        ctx.moveTo(sx, sy + sr * 1.1);
+        ctx.lineTo(sx + sr * 1.05, sy - sr * 0.9);
+        ctx.lineTo(sx - sr * 1.05, sy - sr * 0.9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else if (kind === "triangle_left") {
+        ctx.beginPath();
+        ctx.moveTo(sx - sr * 1.1, sy);
+        ctx.lineTo(sx + sr * 0.9, sy - sr * 1.05);
+        ctx.lineTo(sx + sr * 0.9, sy + sr * 1.05);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else if (kind === "triangle_right") {
+        ctx.beginPath();
+        ctx.moveTo(sx + sr * 1.1, sy);
+        ctx.lineTo(sx - sr * 0.9, sy - sr * 1.05);
+        ctx.lineTo(sx - sr * 0.9, sy + sr * 1.05);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else if (kind === "plus") {
+        const a = sr * 1.05;
+        const t = sr * 0.42;
+        ctx.beginPath();
+        ctx.moveTo(sx - t, sy - a);
+        ctx.lineTo(sx + t, sy - a);
+        ctx.lineTo(sx + t, sy - t);
+        ctx.lineTo(sx + a, sy - t);
+        ctx.lineTo(sx + a, sy + t);
+        ctx.lineTo(sx + t, sy + t);
+        ctx.lineTo(sx + t, sy + a);
+        ctx.lineTo(sx - t, sy + a);
+        ctx.lineTo(sx - t, sy + t);
+        ctx.lineTo(sx - a, sy + t);
+        ctx.lineTo(sx - a, sy - t);
+        ctx.lineTo(sx - t, sy - t);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else if (kind === "cross") {
+        ctx.save();
+        ctx.translate(sx, sy);
+        ctx.rotate(Math.PI / 4);
+        const a = sr * 1.05;
+        const t = sr * 0.4;
+        ctx.beginPath();
+        ctx.moveTo(-t, -a);
+        ctx.lineTo(t, -a);
+        ctx.lineTo(t, -t);
+        ctx.lineTo(a, -t);
+        ctx.lineTo(a, t);
+        ctx.lineTo(t, t);
+        ctx.lineTo(t, a);
+        ctx.lineTo(-t, a);
+        ctx.lineTo(-t, t);
+        ctx.lineTo(-a, t);
+        ctx.lineTo(-a, -t);
+        ctx.lineTo(-t, -t);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+    } else if (kind === "star") {
+        const spikes = 5;
+        const outerR = sr * 1.15;
+        const innerR = sr * 0.5;
+        let rot = -Math.PI / 2;
+        const step = Math.PI / spikes;
+        ctx.beginPath();
+        for (let i = 0; i < spikes; i++) {
+            ctx.lineTo(sx + Math.cos(rot) * outerR, sy + Math.sin(rot) * outerR);
+            rot += step;
+            ctx.lineTo(sx + Math.cos(rot) * innerR, sy + Math.sin(rot) * innerR);
+            rot += step;
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else if (kind === "hexagon" || kind === "octagon") {
+        const sides = kind === "hexagon" ? 6 : 8;
+        ctx.beginPath();
+        for (let i = 0; i < sides; i++) {
+            const ang = -Math.PI / 2 + (i * Math.PI * 2) / sides;
+            const px = sx + Math.cos(ang) * sr * 1.05;
+            const py = sy + Math.sin(ang) * sr * 1.05;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+    } else {
+        ctx.beginPath();
+        ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+    }
+    ctx.restore();
+}
+
+function stepGentleRelax() {
+    if (!physicsEnabled || nodes.length === 0) return;
+    const repulsion = 1500;
+    const damping = 0.72;
+
+    for (let i = 0; i < nodes.length; i++) {
+        const a = nodes[i];
+        if (a.pinned || a === draggedNode) continue;
+        for (let j = i + 1; j < nodes.length; j++) {
+            const b = nodes[j];
+            if (a.group !== b.group) continue;
+            let dx = a.x - b.x;
+            let dy = a.y - b.y;
+            let dist2 = dx * dx + dy * dy + 25;
+            let dist = Math.sqrt(dist2);
+            let f = repulsion / dist2;
+            let fx = (dx / dist) * f;
+            let fy = (dy / dist) * f;
+            a.vx += fx;
+            a.vy += fy;
+            if (!b.pinned && b !== draggedNode) {
+                b.vx -= fx;
+                b.vy -= fy;
+            }
+        }
+    }
+
+    nodes.forEach(n => {
+        if (n.pinned || n === draggedNode) return;
+        n.vx = Math.max(-3.0, Math.min(3.0, n.vx * damping));
+        n.vy = Math.max(-3.0, Math.min(3.0, n.vy * damping));
+        n.x += n.vx;
+        n.y += n.vy;
+    });
+}
+
+function render() {
+    try {
+        stepGentleRelax();
+
+        ctx.clearRect(0, 0, width, height);
+        ctx.fillStyle = "#111111";
+        ctx.fillRect(0, 0, width, height);
+
+        const hasSelection = selectedNodeId !== null && nodeById.has(selectedNodeId);
+        const firstHopNodes = hasSelection ? new Set(adj.get(selectedNodeId) || []) : new Set();
+        firstHopNodes.delete(selectedNodeId);
+
+        edges.forEach(e => {
+            const a = nodeById.get(e.source);
+            const b = nodeById.get(e.target);
+            if (!a || !b) return;
+
+            const sa = worldToScreen(a.x, a.y);
+            const sb = worldToScreen(b.x, b.y);
+
+            const isDirect = hasSelection && (e.source === selectedNodeId || e.target === selectedNodeId);
+
+            let strokeStyle = hexToRgba("#777777", hasSelection ? 0.14 : 0.34);
+            let lineWidth = Math.max(1.0, (e.width || 8.0) * camZoom * 0.25);
+
+            if (isDirect) {
+                strokeStyle = "#ffffff";
+                lineWidth = Math.max(2.6, 13.0 * camZoom * 0.32);
+            }
+
+            const mx = (sa.x + sb.x) * 0.5;
+            const my = (sa.y + sb.y) * 0.5;
+            const dx = sb.x - sa.x;
+            const dy = sb.y - sa.y;
+            const curveFactor = 0.16;
+            const cx = mx - dy * curveFactor;
+            const cy = my + dx * curveFactor;
+
+            ctx.save();
+            ctx.strokeStyle = strokeStyle;
+            ctx.lineWidth = lineWidth;
+            ctx.beginPath();
+            ctx.moveTo(sa.x, sa.y);
+            ctx.quadraticCurveTo(cx, cy, sb.x, sb.y);
+            ctx.stroke();
+            ctx.restore();
+        });
+
+        nodes.forEach(n => {
+            const s = worldToScreen(n.x, n.y);
+            const sr = Math.max(2.0, n.r * camZoom * 1.45);
+            let alpha = 1.0;
+            if (hasSelection) {
+                const inScope = (n.id === selectedNodeId) || firstHopNodes.has(n.id);
+                alpha = inScope ? 1.0 : 0.25;
+            }
+            ctx.save();
+            ctx.globalAlpha = alpha;
+            drawSymbol(n.shape, n.color, s.x, s.y, sr);
+            if (n.id === selectedNodeId || n.highlighted) {
+                ctx.strokeStyle = "#ffffff";
+                ctx.lineWidth = 2.5;
+                ctx.beginPath();
+                ctx.arc(s.x, s.y, sr + 4, 0, Math.PI * 2);
+                ctx.stroke();
+            }
+            ctx.restore();
+        });
+
+        nodes.forEach(n => {
+            const mustShow = n.showLabel || n.highlighted || n.id === selectedNodeId || (hoveredNode && hoveredNode.id === n.id);
+            if (!mustShow) return;
+            const s = worldToScreen(n.x, n.y);
+            const sr = Math.max(2.0, n.r * camZoom * 1.45);
+            const fontSize = Math.max(11, Math.min(24, Math.round(sr * 1.05)));
+
+            ctx.save();
+            ctx.font = `bold ${fontSize}px sans-serif`;
+            ctx.textAlign = "center";
+            ctx.textBaseline = "bottom";
+            const ty = s.y - sr - 3;
+            ctx.lineWidth = 3.5;
+            ctx.strokeStyle = "rgba(17, 17, 17, 0.9)";
+            ctx.strokeText(n.icd, s.x, ty);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(n.icd, s.x, ty);
+            ctx.restore();
+        });
+    } catch (err) {
+        console.error("Render error:", err);
+    }
+
+    requestAnimationFrame(render);
+}
+
+function findNodeAtScreen(sx, sy) {
+    const w = screenToWorld(sx, sy);
+    let best = null;
+    let bestDist = Infinity;
+    for (let i = nodes.length - 1; i >= 0; i--) {
+        const n = nodes[i];
+        const hitR = Math.max(n.r * 1.45, 8 / camZoom);
+        const dx = w.x - n.x;
+        const dy = w.y - n.y;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d <= hitR && d < bestDist) {
+            best = n;
+            bestDist = d;
+        }
+    }
+    return best;
+}
+
+canvas.addEventListener("mousedown", e => {
+    if (e.button !== 0) return;
+    const hit = findNodeAtScreen(e.clientX, e.clientY);
+    dragMoved = false;
+    if (hit) {
+        draggedNode = hit;
+        canvas.classList.add("dragging");
+    } else {
+        isPanning = true;
+        panStartX = e.clientX - camX * camZoom;
+        panStartY = e.clientY - camY * camZoom;
+        canvas.classList.add("dragging");
+    }
+});
+
+window.addEventListener("mousemove", e => {
+    if (draggedNode) {
+        dragMoved = true;
+        const w = screenToWorld(e.clientX, e.clientY);
+        draggedNode.x = w.x;
+        draggedNode.y = w.y;
+        draggedNode.pinned = true;
+        tooltip.style.display = "none";
+        return;
+    }
+    if (isPanning) {
+        camX = (panStartX - e.clientX) / camZoom;
+        camY = (panStartY - e.clientY) / camZoom;
+        tooltip.style.display = "none";
+        return;
+    }
+
+    const hit = findNodeAtScreen(e.clientX, e.clientY);
+    hoveredNode = hit;
+    if (hit) {
+        canvas.style.cursor = "pointer";
+        tooltip.textContent =
+            `ICD: ${hit.icd}\n` +
+            `Description: ${hit.description}\n` +
+            `Chapter: ${hit.chapter}\n` +
+            `Degree: ${hit.degree}`;
+        tooltip.style.left = `${Math.min(e.clientX + 14, width - 360)}px`;
+        tooltip.style.top = `${Math.min(e.clientY + 14, height - 120)}px`;
+        tooltip.style.display = "block";
+    } else {
+        canvas.style.cursor = "grab";
+        tooltip.style.display = "none";
+    }
+});
+
+window.addEventListener("mouseup", e => {
+    if (draggedNode) {
+        if (!dragMoved) {
+            selectedNodeId = (selectedNodeId === draggedNode.id) ? null : draggedNode.id;
+            updateNeighborsPanel();
+        }
+        draggedNode = null;
+        canvas.classList.remove("dragging");
+    }
+    if (isPanning) {
+        if (!dragMoved) {
+            selectedNodeId = null;
+            updateNeighborsPanel();
+        }
+        isPanning = false;
+        canvas.classList.remove("dragging");
+    }
+});
+
+canvas.addEventListener("wheel", e => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.15 : 0.87;
+    const before = screenToWorld(e.clientX, e.clientY);
+    camZoom = Math.max(0.08, Math.min(4.0, camZoom * factor));
+    const after = screenToWorld(e.clientX, e.clientY);
+    camX += before.x - after.x;
+    camY += before.y - after.y;
+}, { passive: false });
+
+window.addEventListener("resize", resizeCanvas);
+
+function togglePhysics() {
+    physicsEnabled = !physicsEnabled;
+    const btn = document.getElementById("togglePhysicsBtn");
+    if (btn) {
+        btn.innerText = physicsEnabled ? "Pause Physics" : "Resume Physics";
+    }
+}
+
+function searchIcd() {
+    const query = document.getElementById("icdSearchBox").value.trim().toLowerCase();
+    if (!query) return;
+
+    const matches = nodes.filter(n =>
+        n.icd.toLowerCase().includes(query) || n.id.toLowerCase() === query
+    );
+    if (matches.length === 0) {
+        alert("No node found for the entered ICD code.");
+        return;
+    }
+
+    const matchSet = new Set(matches.map(m => m.id));
+    nodes.forEach(n => {
+        n.highlighted = matchSet.has(n.id);
+        n.r = matchSet.has(n.id) ? Math.max(n.baseR * 1.25, 28) : n.baseR;
+    });
+    selectedNodeId = matches[0].id;
+    updateNeighborsPanel();
+    fitToView(matches.map(m => m.id), 700);
+}
+
+function resetView() {
+    document.getElementById("icdSearchBox").value = "";
+    selectedNodeId = null;
+    updateNeighborsPanel();
+    nodes.forEach(n => {
+        n.highlighted = false;
+        n.r = n.baseR;
+    });
+    fitToView(null, 700);
+}
+
+document.getElementById("icdSearchBox").addEventListener("keypress", e => {
+    if (e.key === "Enter") searchIcd();
+});
+
+document.getElementById("togglePhysicsBtn").innerText = "Resume Physics";
+fitToView(null, 0);
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
